@@ -37,7 +37,11 @@ from src.artifacts import (
     load_reference_profiles,
     predict_default_probability,
 )
-from src.features import validate_inputs, with_policy_fields
+from src.features import (
+    inputs_fingerprint,
+    validate_inputs,
+    with_policy_fields,
+)
 from src.risk import (
     WEIGHTS,
     RiskAssessment,
@@ -961,17 +965,6 @@ def history_frame() -> pd.DataFrame:
     return pd.DataFrame(history)
 
 
-def inputs_fingerprint(values: dict[str, object]) -> str:
-    """Stable fingerprint of the current applicant inputs.
-
-    Used to detect when the sidebar has changed since the last assessment so a
-    stale result can be flagged instead of silently displayed.
-    """
-    return hashlib.sha256(
-        json.dumps(values, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
-
-
 def assessment_is_stale(values: dict[str, object]) -> bool:
     """True when the sidebar inputs no longer match the stored assessment."""
     if ASSESSMENT_SESSION_KEY not in st.session_state:
@@ -1008,10 +1001,10 @@ _DIGIT_MAP = str.maketrans(
 
 
 def _parse_number(raw_text: str, label: str) -> float:
-    """Parse a free-text numeric field using English digits.
+    """Parse a free-text numeric field.
 
-    Accepts "12,000", "12 000", "12000.5" and Arabic-Indic digit forms; the
-    value is always normalised to a plain float so the model sees identical
+    Accepts "12,000", "12 000", "12000.5" as well as Arabic-Indic digits (e.g. ١٢٠٠٠);
+    the value is always normalised to a plain float so the model sees identical
     numbers no matter how the user's keyboard or OS locale renders them.
     Raises ``ValueError`` with a friendly message on unparseable input.
     """
@@ -1021,7 +1014,7 @@ def _parse_number(raw_text: str, label: str) -> float:
         number = float(cleaned)
     except ValueError as exc:
         raise ValueError(
-            f"{label} must be a number using English digits (e.g. 60000)."
+            f"{label} must be a valid number (e.g. 60000)."
         ) from exc
     if not math.isfinite(number):
         raise ValueError(f"{label} must be a finite number.")
@@ -1068,7 +1061,9 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
         )
         # Numeric fields are plain text inputs so the browser always shows
         # Latin (English) digits, regardless of the operating-system locale.
-        person_age_text = st.text_input("Age", value="30", help="Years (18–100).")
+        person_age_text = st.text_input(
+            "Age", value="30", help=f"Years ({config.MIN_AGE}–{config.MAX_AGE})."
+        )
         person_age, person_age_error = _numeric_field(person_age_text, "Age")
         if person_age_error:
             _field_note(person_age_error)
@@ -1087,7 +1082,9 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
             _field_note(person_income_error)
 
         person_emp_length_text = st.text_input(
-            "Employment length (years)", value="5.0", help="Years (0–60)."
+            "Employment length (years)",
+            value="5.0",
+            help=f"Years (0–{int(config.MAX_EMP_LENGTH)}).",
         )
         person_emp_length, person_emp_length_error = _numeric_field(
             person_emp_length_text, "Employment length"
@@ -1096,7 +1093,9 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
             _field_note(person_emp_length_error)
 
         cb_person_cred_hist_text = st.text_input(
-            "Credit history length (years)", value="5", help="Years (0–80)."
+            "Credit history length (years)",
+            value="5",
+            help=f"Years (0–{config.MAX_CRED_HIST_LENGTH}).",
         )
         cb_person_cred_hist, cb_person_cred_hist_error = _numeric_field(
             cb_person_cred_hist_text, "Credit history length"
@@ -1116,7 +1115,9 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
 
         _section_step("02", "Loan request")
         loan_amnt_text = st.text_input(
-            "Loan amount", value="10000", help="USD (500–1,000,000)."
+            "Loan amount",
+            value="10000",
+            help=f"USD ({config.MIN_LOAN_AMNT:,}–{config.MAX_LOAN_AMNT:,}).",
         )
         loan_amnt, loan_amnt_error = _numeric_field(loan_amnt_text, "Loan amount")
         if loan_amnt_error:
@@ -1973,7 +1974,4 @@ with st.container(horizontal=True):
             st.caption("No `models/metrics.json` found; run `python train_model.py`.")
 
 st.divider()
-st.caption(
-    "RiskPulse supports — it does not replace — credit policy decisions. "
-    "Always pair automated screening with human review."
-)
+render_footer()

@@ -107,3 +107,11 @@ LOAN_INTENT_OPTIONS = (
     "DEBTCONSOLIDATION",
 )
 DEFAULT_ON_FILE_OPTIONS = ("N", "Y")
+
+# --- Validation domain bounds ----------------------------------------------
+MIN_AGE = 18
+MAX_AGE = 100
+MAX_EMP_LENGTH = 60.0
+MAX_CRED_HIST_LENGTH = 80
+MIN_LOAN_AMNT = 500
+MAX_LOAN_AMNT = 1_000_000

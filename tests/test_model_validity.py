@@ -16,6 +16,7 @@ from src.features import (
     RAW_MODEL_COLUMNS,
     assert_schema_compatible,
     build_model_frame,
+    inputs_fingerprint,
     load_schema,
     validate_inputs,
 )
@@ -220,21 +221,10 @@ def test_advice_for_each_level():
 # --- Presentation-layer integrity (requirement 6 additions) -----------------
 def test_inputs_fingerprint_changes_with_inputs():
     """Stale detection: a changed input must change the fingerprint."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("riskpulse_app", "app.py")
-    # app.py runs Streamlit calls at import; instead test the pure function
-    # by extracting it, mirroring the app's implementation.
-    import hashlib, json
-
-    def fingerprint(values):
-        return hashlib.sha256(
-            json.dumps(values, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
-
-    a = fingerprint(dict(BASE_INPUT))
-    b = fingerprint({**BASE_INPUT, "loan_amnt": 20000})
+    a = inputs_fingerprint(dict(BASE_INPUT))
+    b = inputs_fingerprint({**BASE_INPUT, "loan_amnt": 20000})
     assert a != b
-    assert fingerprint(dict(BASE_INPUT)) == a  # stable for identical inputs
+    assert inputs_fingerprint(dict(BASE_INPUT)) == a  # stable for identical inputs
 
 
 def test_policy_grade_labelled_as_heuristic():

@@ -19,13 +19,21 @@ def load_raw_data(path=config.RAW_DATASET_PATH) -> pd.DataFrame:
 
 
 def clean_data(df: pd.DataFrame) -> pd.DataFrame:
-    """Row-level cleaning only: age filter, dedup, LTI recomputation.
+    """Row-level cleaning only: age filter, employment sanity check, dedup, LTI recomputation.
 
     Deliberately does NOT impute or encode -- learned transforms belong to the
     fitted pipeline so they are fitted on the training split only.
     """
-    cleaned = df[df["person_age"].between(18, 100)].copy()
+    cleaned = df[df["person_age"].between(config.MIN_AGE, config.MAX_AGE)].copy()
     cleaned = cleaned.drop_duplicates().reset_index(drop=True)
+    # Filter out impossible employment lengths exceeding applicant age
+    cleaned = cleaned[
+        cleaned["person_emp_length"].isna()
+        | (
+            (cleaned["person_emp_length"] <= cleaned["person_age"])
+            & (cleaned["person_emp_length"] <= config.MAX_EMP_LENGTH)
+        )
+    ].reset_index(drop=True)
     # Recompute rather than trusting the stored column: the dataset's own
     # values disagree with loan_amnt / person_income for ~1.2% of rows.
     cleaned["loan_percent_income"] = (

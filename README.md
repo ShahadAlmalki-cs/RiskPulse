@@ -14,7 +14,7 @@ The application combines a supervised machine learning model (Random Forest) tra
 - **Dual-Signal Architecture:** Clear architectural separation between the machine learning model's default probability estimate and the rule-based policy score.
 - **Auditable Policy Overlay:** A transparent, deterministic 40/40/20 weighted blend combining the model's clipped probability, a continuous loan-to-income (LTI) risk curve, and past default records.
 - **Transparent Decisioning:** Deterministic mapping to Approve (< 15%), Manual Review (15%–35%), or Decline (> 35%), accompanied by risk driver identification and actionable next steps.
-- **Empirical Model Evaluation:** Evaluated on a hold-out test set (6,483 applicants) across class-imbalance metrics: PR-AUC, default recall, ROC AUC, and Brier score.
+- **Empirical Model Evaluation:** Evaluated on a hold-out test set (6,482 applicants) across class-imbalance metrics: PR-AUC, default recall, ROC AUC, and Brier score.
 - **Dual-Theme Dashboard:** High-contrast Streamlit interface supporting light and dark modes with WCAG AA-compliant contrast ratios.
 
 ---
@@ -113,29 +113,29 @@ The model is trained on a public personal-loan credit risk dataset containing ap
 
 ## Model Evaluation & Performance
 
-The classifier is a `RandomForestClassifier` (100 estimators, default parameters, `random_state=42`) evaluated on a held-out test split of 6,483 applicants.
+The classifier is a `RandomForestClassifier` (100 estimators, default parameters, `random_state=42`) evaluated on a held-out test split of 6,482 applicants.
 
 ### Hold-Out Test Metrics (`models/metrics.json`)
 
 | Metric | Verified Value | Interpretation |
 | --- | --- | --- |
-| **Accuracy** | **88.43%** | Overall correct rate. In an unbalanced dataset (78.13% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.13%. |
-| **Precision** | **87.95%** | When the model predicts default, it is correct ~88% of the time. |
-| **Recall (Default Class)** | **54.58%** | Proportion of actual defaulting borrowers captured at the standard 0.5 decision threshold. |
-| **F1 Score** | **67.36%** | Harmonic mean of precision and recall for the default class. |
-| **ROC AUC** | **0.8687** | Discrimination ability across all classification thresholds. |
-| **PR-AUC (Average Precision)** | **0.7738** | Primary ranking quality metric under class imbalance (baseline = 0.2187). |
-| **Brier Score** | **0.0918** | Mean squared probability error (lower is better). |
-| **Test Set Size** | **6,483** | 5,065 non-defaults (`0`) and 1,418 defaults (`1`). |
+| **Accuracy** | **88.48%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
+| **Precision** | **87.74%** | When the model predicts default, it is correct ~88% of the time. |
+| **Recall (Default Class)** | **55.01%** | Proportion of actual defaulting borrowers captured at the standard 0.5 decision threshold. |
+| **F1 Score** | **67.62%** | Harmonic mean of precision and recall for the default class. |
+| **ROC AUC** | **0.8749** | Discrimination ability across all classification thresholds. |
+| **PR-AUC (Average Precision)** | **0.7811** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
+| **Brier Score** | **0.0904** | Mean squared probability error (lower is better). |
+| **Test Set Size** | **6,482** | 5,064 non-defaults (`0`) and 1,418 defaults (`1`). |
 
 ### Confusion Matrix (Test Split)
 
-- **TN / FP / FN / TP:** `4,959 / 106 / 644 / 774`
+- **TN / FP / FN / TP:** `4,955 / 109 / 638 / 780`
 
 | | Predicted Non-Default | Predicted Default |
 | --- | --- | --- |
-| **Actual Non-Default (`0`)** | 4,959 (TN) | 106 (FP) |
-| **Actual Default (`1`)** | 644 (FN) | 774 (TP) |
+| **Actual Non-Default (`0`)** | 4,955 (TN) | 109 (FP) |
+| **Actual Default (`1`)** | 638 (FN) | 780 (TP) |
 
 ### Note on Probability Calibration
 

@@ -7,19 +7,10 @@ import json
 
 # Executing app.py here is safe: with no assessment in session it ends at
 # ``st.stop()`` before rendering anything.
-# Session-state keys used by app.py (duplicated so the app module is never
-# executed at import: under pytest its bare-mode session state is shared with
-# the AppTest sessions below, and a real assessment there leaks into them).
+# Session-state keys used by app.py
 ASSESSMENT_SESSION_KEY = "assessment"
 INPUTS_SESSION_KEY = "assessment_inputs"
 HISTORY_SESSION_KEY = "assessment_history"
-
-
-def _fingerprint(values):
-    """Mirror of app.inputs_fingerprint (importing app.py requires Streamlit runtime)."""
-    return hashlib.sha256(
-        json.dumps(values, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
 
 
 def test_fingerprint_changes_when_loan_changes():
@@ -44,7 +35,11 @@ def test_fingerprint_is_order_insensitive():
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from src.features import validate_inputs, with_policy_fields
+from src.features import (
+    inputs_fingerprint as _fingerprint,
+    validate_inputs,
+    with_policy_fields,
+)
 from src.risk import RiskAssessment
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")

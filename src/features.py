@@ -58,8 +58,8 @@ def validate_inputs(values: Mapping[str, object]) -> None:
         for field in config.RAW_INPUT_NUMERIC_FIELDS
     }
 
-    if not 18 <= numeric["person_age"] <= 100:
-        raise ValueError("Age must be between 18 and 100.")
+    if not config.MIN_AGE <= numeric["person_age"] <= config.MAX_AGE:
+        raise ValueError(f"Age must be between {config.MIN_AGE} and {config.MAX_AGE}.")
     if numeric["person_income"] <= 0:
         raise ValueError("Annual income must be greater than zero.")
     if numeric["loan_amnt"] <= 0:
@@ -132,3 +132,13 @@ def assert_schema_compatible(frame: pd.DataFrame, schema: dict) -> None:
             "Model input schema mismatch. Expected columns "
             f"{expected}, got {actual}."
         )
+
+
+def inputs_fingerprint(values: Mapping[str, object]) -> str:
+    """Stable deterministic fingerprint of applicant inputs for stale detection."""
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps(values, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
