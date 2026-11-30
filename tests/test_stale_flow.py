@@ -301,3 +301,31 @@ def test_model_and_blended_scores_are_visually_distinct():
     assert "Model Default Probability" in model_card and "Model output" in model_card
     assert "Blended Risk Score" in blend_card and "Policy overlay" in blend_card
     assert "rp-signal--model" in model_card and "rp-signal--blend" in blend_card
+
+
+# --- Customer name is untrusted text: it must never render as HTML ----------
+HOSTILE_NAME = '<img src=x onerror="alert(1)"><b>bold</b>'
+
+
+def test_customer_name_html_is_escaped_not_rendered():
+    """HTML typed into the name is shown as text in the hero and summary cards."""
+    import html as html_lib
+
+    app = _new_app()
+    _run(app)
+    _assess(app, Customer_name=HOSTILE_NAME)
+
+    assert app.exception == []
+    assert _assessment_state(app) is not None
+
+    # The two places that print the name: the hero and the submitted-application card.
+    hero_blocks = [m.value for m in app.markdown if 'class="rp-hero-name"' in m.value]
+    card_blocks = [m.value for m in app.markdown if "submitted application" in m.value]
+    assert hero_blocks and card_blocks
+
+    escaped = html_lib.escape(HOSTILE_NAME)
+    for block in hero_blocks + card_blocks:
+        assert "<img" not in block and "<b>" not in block
+        assert escaped in block
+
+    assert "<img src=x" not in _rendered_text(app)

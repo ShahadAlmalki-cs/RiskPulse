@@ -62,12 +62,23 @@ def validate_inputs(values: Mapping[str, object]) -> None:
         raise ValueError(f"Age must be between {config.MIN_AGE} and {config.MAX_AGE}.")
     if numeric["person_income"] <= 0:
         raise ValueError("Annual income must be greater than zero.")
-    if numeric["loan_amnt"] <= 0:
-        raise ValueError("Loan amount must be greater than zero.")
+    if not config.MIN_LOAN_AMNT <= numeric["loan_amnt"] <= config.MAX_LOAN_AMNT:
+        raise ValueError(
+            "Loan amount must be between "
+            f"{config.MIN_LOAN_AMNT:,} and {config.MAX_LOAN_AMNT:,}."
+        )
     if numeric["person_emp_length"] < 0:
         raise ValueError("Employment length cannot be negative.")
     if numeric["cb_person_cred_hist_length"] < 0:
         raise ValueError("Credit history length cannot be negative.")
+    if numeric["person_emp_length"] > config.MAX_EMP_LENGTH:
+        raise ValueError(
+            f"Employment length cannot exceed {config.MAX_EMP_LENGTH:g} years."
+        )
+    if numeric["cb_person_cred_hist_length"] > config.MAX_CRED_HIST_LENGTH:
+        raise ValueError(
+            f"Credit history length cannot exceed {config.MAX_CRED_HIST_LENGTH} years."
+        )
     if numeric["person_emp_length"] > numeric["person_age"]:
         raise ValueError("Employment length cannot exceed age.")
     if numeric["cb_person_cred_hist_length"] > numeric["person_age"]:

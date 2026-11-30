@@ -126,6 +126,37 @@ def test_impossible_lengths_rejected():
         validate_inputs({**BASE_INPUT, "person_age": 20, "cb_person_cred_hist_length": 40})
 
 
+@pytest.mark.parametrize(
+    "loan_amnt", [0, -1, config.MIN_LOAN_AMNT - 1, config.MAX_LOAN_AMNT + 1, 5_000_000]
+)
+def test_loan_amount_outside_bounds_rejected(loan_amnt):
+    with pytest.raises(ValueError, match="Loan amount must be between"):
+        validate_inputs({**BASE_INPUT, "loan_amnt": loan_amnt})
+
+
+@pytest.mark.parametrize("loan_amnt", [config.MIN_LOAN_AMNT, config.MAX_LOAN_AMNT])
+def test_loan_amount_bounds_are_inclusive(loan_amnt):
+    validate_inputs({**BASE_INPUT, "loan_amnt": loan_amnt})
+
+
+def test_employment_length_above_max_rejected():
+    values = {**BASE_INPUT, "person_age": config.MAX_AGE}
+    with pytest.raises(ValueError, match="Employment length cannot exceed 60"):
+        validate_inputs({**values, "person_emp_length": config.MAX_EMP_LENGTH + 1})
+    validate_inputs({**values, "person_emp_length": config.MAX_EMP_LENGTH})
+
+
+def test_credit_history_above_max_rejected():
+    values = {**BASE_INPUT, "person_age": config.MAX_AGE}
+    with pytest.raises(ValueError, match="Credit history length cannot exceed 80"):
+        validate_inputs(
+            {**values, "cb_person_cred_hist_length": config.MAX_CRED_HIST_LENGTH + 1}
+        )
+    validate_inputs(
+        {**values, "cb_person_cred_hist_length": config.MAX_CRED_HIST_LENGTH}
+    )
+
+
 def test_unknown_category_rejected_before_predict():
     with pytest.raises(ValueError):
         validate_inputs({**BASE_INPUT, "person_home_ownership": "SQUATTER"})

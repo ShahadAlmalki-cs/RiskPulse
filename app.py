@@ -21,6 +21,7 @@ purely presentation.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import math
 import re
@@ -1244,7 +1245,7 @@ def render_result_hero(customer_label: str, assessment: RiskAssessment) -> None:
         <div class="rp-hero" style="--rp-accent: {style['accent']};
              --rp-accent-soft: {style['soft']}; --rp-accent-text: {style['text']};">
             <div class="rp-hero-main">
-                <div class="rp-hero-name">{customer_label} · policy decision</div>
+                <div class="rp-hero-name">{html.escape(customer_label)} · policy decision</div>
                 <div class="rp-hero-decision">
                     <span class="rp-hero-dot"></span>
                     <h1 class="rp-hero-title">{assessment.decision}</h1>
@@ -1502,7 +1503,7 @@ def render_applicant_summary(
     with st.container(border=True):
         st.markdown(
             '<div class="rp-card-head"><span class="rp-card-title">'
-            f'{label}</span>'
+            f'{html.escape(label)}</span>'
             f'<span class="rp-card-kicker">{assessment.decision} · submitted '
             "application</span></div>",
             unsafe_allow_html=True,
