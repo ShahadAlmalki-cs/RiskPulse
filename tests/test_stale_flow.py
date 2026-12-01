@@ -390,3 +390,27 @@ def test_changing_customer_name_marks_assessment_stale():
 
     assert not _stale_banner(app)
     assert "Noura" in _hero_name_text(app)
+
+
+# --- Credit history is reported in whole years ------------------------------
+def test_fractional_credit_history_is_blocked():
+    """2.5 years is rejected up front instead of being shown truncated as 2."""
+    app = _new_app()
+    _run(app)
+    _field(app, "Credit history length (years)").set_value("2.5")
+    _run(app)
+
+    assert app.exception == []
+    assert any("whole number" in error.value for error in app.error)
+    assert app.button[0].disabled is True
+
+
+def test_summary_shows_credit_history_in_whole_years():
+    app = _new_app()
+    _run(app)
+    _field(app, "Credit history length (years)").set_value("2")
+    app.main.button[0].click()
+    _run(app)
+
+    assert app.exception == []
+    assert "2 yrs" in _summary_values(app)

@@ -1126,7 +1126,7 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
         cb_person_cred_hist_text = st.text_input(
             "Credit history length (years)",
             value="5",
-            help=f"Years (0–{config.MAX_CRED_HIST_LENGTH}).",
+            help=f"Whole years (0–{config.MAX_CRED_HIST_LENGTH}).",
         )
         cb_person_cred_hist, cb_person_cred_hist_error = _numeric_field(
             cb_person_cred_hist_text, "Credit history length"
@@ -1535,7 +1535,7 @@ def render_applicant_summary(
             "Annual income": f"${float(values['person_income']):,.0f}",
             "Loan amount": f"${float(values['loan_amnt']):,.0f}",
             "Employment": f"{float(values['person_emp_length']):g} yrs",
-            "Credit history": f"{int(values['cb_person_cred_hist_length'])} yrs",
+            "Credit history": f"{float(values['cb_person_cred_hist_length']):g} yrs",
             "Home": str(values["person_home_ownership"]),
             "Purpose": str(values["loan_intent"]).replace(
                 "DEBTCONSOLIDATION", "DEBT CONSOLIDATION"

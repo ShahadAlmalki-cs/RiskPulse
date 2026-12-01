@@ -157,6 +157,17 @@ def test_credit_history_above_max_rejected():
     )
 
 
+@pytest.mark.parametrize("years", [0.5, 2.5, 4.0001])
+def test_credit_history_must_be_whole_years(years):
+    with pytest.raises(ValueError, match="Credit history length must be a whole number"):
+        validate_inputs({**BASE_INPUT, "cb_person_cred_hist_length": years})
+
+
+@pytest.mark.parametrize("years", [0, 2, 2.0, 30])
+def test_credit_history_whole_years_accepted(years):
+    validate_inputs({**BASE_INPUT, "cb_person_cred_hist_length": years})
+
+
 def test_unknown_category_rejected_before_predict():
     with pytest.raises(ValueError):
         validate_inputs({**BASE_INPUT, "person_home_ownership": "SQUATTER"})

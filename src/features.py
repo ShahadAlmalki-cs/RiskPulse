@@ -71,6 +71,8 @@ def validate_inputs(values: Mapping[str, object]) -> None:
         raise ValueError("Employment length cannot be negative.")
     if numeric["cb_person_cred_hist_length"] < 0:
         raise ValueError("Credit history length cannot be negative.")
+    if not numeric["cb_person_cred_hist_length"].is_integer():
+        raise ValueError("Credit history length must be a whole number of years.")
     if numeric["person_emp_length"] > config.MAX_EMP_LENGTH:
         raise ValueError(
             f"Employment length cannot exceed {config.MAX_EMP_LENGTH:g} years."
