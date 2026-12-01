@@ -179,6 +179,7 @@ SIGNAL_COLORS = ["#335393", "#7FB0F5", "#0B1528"]
 HISTORY_SESSION_KEY = "assessment_history"
 ASSESSMENT_SESSION_KEY = "assessment"
 INPUTS_SESSION_KEY = "assessment_inputs"
+SUBMISSION_SESSION_KEY = "assessment_submission"
 
 # Card styling. Colors come from CSS variables that Streamlit exposes for the
 # active theme, so the same rules work in light and dark mode without a second
@@ -973,11 +974,33 @@ def history_frame() -> pd.DataFrame:
     return pd.DataFrame(history)
 
 
-def assessment_is_stale(values: dict[str, object]) -> bool:
-    """True when the sidebar inputs no longer match the stored assessment."""
+def submission_fingerprint(values: dict[str, object], label: str) -> str:
+    """Fingerprint of everything an assessment displays: the inputs and the name."""
+    return inputs_fingerprint({**values, "customer_name": label})
+
+
+def assessment_is_stale(values: dict[str, object], label: str) -> bool:
+    """True when the sidebar (inputs or customer name) no longer matches the stored assessment."""
     if ASSESSMENT_SESSION_KEY not in st.session_state:
         return False
-    return st.session_state.get(INPUTS_SESSION_KEY) != inputs_fingerprint(values)
+    return st.session_state.get(INPUTS_SESSION_KEY) != submission_fingerprint(
+        values, label
+    )
+
+
+def submitted_application(
+    values: dict[str, object], label: str
+) -> tuple[str, dict[str, object]]:
+    """The name and inputs the stored assessment was actually run on.
+
+    The result cards must describe the application that produced the decision,
+    not whatever is currently typed in the sidebar. Falls back to the current
+    sidebar only when no snapshot exists (e.g. a session from an older version).
+    """
+    stored = st.session_state.get(SUBMISSION_SESSION_KEY)
+    if stored is None:
+        return label, values
+    return stored["label"], stored["values"]
 
 
 def _numeric_field(raw_text: str, label: str) -> tuple[float | None, str | None]:
@@ -1546,6 +1569,7 @@ def render_history() -> None:
                 st.session_state[HISTORY_SESSION_KEY] = []
                 st.session_state.pop(ASSESSMENT_SESSION_KEY, None)
                 st.session_state.pop(INPUTS_SESSION_KEY, None)
+                st.session_state.pop(SUBMISSION_SESSION_KEY, None)
                 st.rerun()
 
         frame = history_frame()
@@ -1889,7 +1913,11 @@ if st.button(
 ):
     current = assess(pipeline, values, customer_label)
     st.session_state[ASSESSMENT_SESSION_KEY] = current
-    st.session_state[INPUTS_SESSION_KEY] = inputs_fingerprint(values)
+    st.session_state[SUBMISSION_SESSION_KEY] = {
+        "label": customer_label,
+        "values": dict(values),
+    }
+    st.session_state[INPUTS_SESSION_KEY] = submission_fingerprint(values, customer_label)
     record_assessment(customer_label, values, current)
 
 if input_error is not None:
@@ -1900,7 +1928,8 @@ if input_error is not None:
     st.stop()
 
 assessment: RiskAssessment | None = st.session_state.get(ASSESSMENT_SESSION_KEY)
-stale = assessment_is_stale(values)
+stale = assessment_is_stale(values, customer_label)
+submitted_label, submitted_values = submitted_application(values, customer_label)
 
 if assessment is None:
     st.info(
@@ -1925,7 +1954,7 @@ if stale:
 st.space("small")
 
 # 1. The decision ----------------------------------------------------------
-render_result_hero(customer_label, assessment)
+render_result_hero(submitted_label, assessment)
 
 st.space("medium")
 
@@ -1949,7 +1978,7 @@ st.space("medium")
 # 4. Applicant strip beside the portfolio LTI position ---------------------
 summary_column, lti_column = st.columns([3, 2], gap="medium")
 with summary_column:
-    render_applicant_summary(customer_label, values, assessment)
+    render_applicant_summary(submitted_label, submitted_values, assessment)
 with lti_column:
     render_portfolio(get_reference_profiles(), assessment)
 

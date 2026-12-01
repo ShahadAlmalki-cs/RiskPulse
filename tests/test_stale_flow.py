@@ -329,3 +329,64 @@ def test_customer_name_html_is_escaped_not_rendered():
         assert escaped in block
 
     assert "<img src=x" not in _rendered_text(app)
+
+
+# --- Stale assessments describe the submitted application, not the sidebar ---
+def _stale_banner(app: AppTest) -> bool:
+    return any("previous" in warning.value for warning in app.warning)
+
+
+def _hero_name_text(app: AppTest) -> str:
+    return "\n".join(m.value for m in app.markdown if 'class="rp-hero-name"' in m.value)
+
+
+def _summary_values(app: AppTest) -> str:
+    return "\n".join(m.value for m in app.markdown if 'class="rp-kv-value"' in m.value)
+
+
+def test_summary_keeps_submitted_inputs_while_stale():
+    """Editing the sidebar after a run must not rewrite the old result's summary."""
+    app = _new_app()
+    _run(app)
+    _assess(app, Loan_amount=10_000)
+    assert app.exception == []
+    assert not _stale_banner(app)
+    assert "$10,000" in _summary_values(app)
+
+    _field(app, "Loan amount").set_value("30000")
+    _run(app)
+
+    assert app.exception == []
+    assert _stale_banner(app)
+    shown = _summary_values(app)
+    assert "$10,000" in shown  # the application that produced the decision
+    assert "$30,000" not in shown  # not the unsubmitted sidebar value
+
+    app.main.button[0].click()
+    _run(app)
+
+    assert not _stale_banner(app)
+    assert "$30,000" in _summary_values(app)
+
+
+def test_changing_customer_name_marks_assessment_stale():
+    """The name is part of what an assessment shows, so editing it makes it outdated."""
+    app = _new_app()
+    _run(app)
+    _assess(app, Customer_name="Sara")
+    assert not _stale_banner(app)
+    assert "Sara" in _hero_name_text(app)
+
+    _field(app, "Customer name").set_value("Noura")
+    _run(app)
+
+    assert app.exception == []
+    assert _stale_banner(app)
+    assert "Sara" in _hero_name_text(app)
+    assert "Noura" not in _hero_name_text(app)
+
+    app.main.button[0].click()
+    _run(app)
+
+    assert not _stale_banner(app)
+    assert "Noura" in _hero_name_text(app)
