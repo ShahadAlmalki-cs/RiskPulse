@@ -57,13 +57,16 @@ VALID_INPUT = {
 
 
 # Only rendered when an assessment is displayed (not the static methodology text).
+# Each label must appear in the results area only (the sidebar preview also shows
+# "Loan-to-income" and "Policy grade", so those are deliberately not listed).
+# test_assessment_widgets_are_rendered_for_a_valid_assessment keeps this list honest.
 ASSESSMENT_WIDGETS = (
     "Blended Risk Score",
     "Model Default Probability",
-    "Model Margin",
-    ":material/balance: LTI",
+    "Model margin",
     "Risk score breakdown",
-    "Recommendation",
+    "Recommended outcome",
+    "Recommended next steps",
 )
 
 
@@ -108,6 +111,9 @@ def _rendered_text(app: AppTest) -> str:
     for attribute in ("title", "header", "subheader", "markdown", "caption", "text"):
         for element in getattr(app, attribute, []):
             parts.append(str(getattr(element, "value", element)))
+    # st.metric labels (e.g. "Model margin") are not markdown elements.
+    for metric in getattr(app, "metric", []):
+        parts.append(str(metric.label))
     return "\n".join(parts)
 
 
@@ -169,6 +175,19 @@ def test_zero_income_leaves_no_stale_outputs():
     for label in ASSESSMENT_WIDGETS:
         assert label not in rendered
     assert "Annual income must be greater than 0." in _sidebar_errors(app)
+
+
+def test_assessment_widgets_are_rendered_for_a_valid_assessment():
+    """The negative checks above only mean something if every label really shows up."""
+    app = _new_app()
+    _run(app)
+    app.button[0].click()
+    _run(app)
+
+    assert app.exception == []
+    rendered = _rendered_text(app)
+    missing = [label for label in ASSESSMENT_WIDGETS if label not in rendered]
+    assert not missing, f"ASSESSMENT_WIDGETS never rendered: {missing}"
 
 
 def test_positive_income_still_assesses():

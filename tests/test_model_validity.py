@@ -21,6 +21,7 @@ from src.features import (
     validate_inputs,
 )
 from src.risk import (
+    RiskAssessment,
     build_advice,
     blend_signals,
     classify_risk,
@@ -214,11 +215,28 @@ def test_fabricated_grade_regression(pipeline, schema):
 def test_metrics_describe_actual_model(schema):
     m = load_metrics()
     assert m["feature_names"] == schema["raw_input_columns"]
-    assert m["n_encoded_features" if "n_encoded_features" in m else "accuracy"] is not None
+    # Never accuracy alone: all supporting metrics must be present.
     for key in ("accuracy", "precision", "recall", "f1", "roc_auc",
                 "pr_auc", "brier", "default_recall", "confusion_matrix"):
         assert key in m, f"missing metric: {key}"
-    # Never accuracy alone: all supporting metrics must be present.
+
+
+def test_saved_metrics_are_internally_consistent():
+    """metrics.json must agree with its own confusion matrix and split sizes."""
+    m = load_metrics()
+    cm = m["confusion_matrix"]
+    tn, fp, fn, tp = cm["tn"], cm["fp"], cm["fn"], cm["tp"]
+
+    assert tn + fp + fn + tp == m["n_test"]
+    assert m["accuracy"] == pytest.approx((tn + tp) / m["n_test"], abs=1e-4)
+    assert m["precision"] == pytest.approx(tp / (tp + fp), abs=1e-4)
+    assert m["recall"] == pytest.approx(tp / (tp + fn), abs=1e-4)
+    assert m["default_recall"] == pytest.approx(m["recall"], abs=1e-4)
+    assert m["test_default_rate"] == pytest.approx((tp + fn) / m["n_test"], abs=1e-4)
+    for key in ("accuracy", "precision", "recall", "f1", "roc_auc", "pr_auc", "brier"):
+        assert 0.0 <= m[key] <= 1.0, f"{key} outside [0, 1]"
+    # A model that cannot rank defaults better than chance is not usable.
+    assert m["roc_auc"] > 0.5
 
 
 # --- Risk score / decision logic -------------------------------------------
@@ -246,18 +264,59 @@ def test_policy_grade_boundaries():
     assert determine_loan_grade(0.10, "Y")[0] == "E"  # prior default overrides
 
 
-def test_advice_for_each_level():
-    for level, score in [("Low", 0.10), ("Medium", 0.25), ("High", 0.50)]:
-        from src.risk import RiskAssessment
+def _assessment(probability: float, lti: float, previous_default: str) -> RiskAssessment:
+    return RiskAssessment(
+        model_probability=probability, raw_model_probability=probability,
+        model_confidence=abs(2 * probability - 1), loan_to_income=lti,
+        loan_grade="B", loan_grade_reason="",
+        contributions=blend_signals(probability, lti, previous_default),
+    )
 
-        assessment = RiskAssessment(
-            model_probability=0.3, raw_model_probability=0.3,
-            model_confidence=0.4, loan_to_income=0.2,
-            loan_grade="B", loan_grade_reason="",
-            contributions=blend_signals(0.3, 0.2, "N"),
-        )
-        advice = build_advice(assessment)
-        assert isinstance(advice, list) and advice
+
+LEVEL_CASES = [
+    # level, model p, LTI, prior default, first advice line expected for that level
+    ("Low", 0.05, 0.05, "N", "Proceed with the standard credit decision"),
+    ("Medium", 0.20, 0.20, "N", "Route the file to a credit analyst"),
+    ("High", 0.70, 0.40, "Y", "Decline the request as submitted"),
+]
+
+
+@pytest.mark.parametrize("level,probability,lti,previous_default,first_line", LEVEL_CASES)
+def test_advice_for_each_level(level, probability, lti, previous_default, first_line):
+    assessment = _assessment(probability, lti, previous_default)
+    # Guards the scenario itself: the inputs really land in the intended level.
+    assert assessment.level == level
+
+    advice = build_advice(assessment)
+    assert advice[0].startswith(first_line)
+    assert all(isinstance(line, str) and line for line in advice)
+
+
+def test_advice_differs_between_levels():
+    first_lines = {
+        build_advice(_assessment(p, lti, prior))[0]
+        for _, p, lti, prior, _ in LEVEL_CASES
+    }
+    assert len(first_lines) == len(LEVEL_CASES)
+
+
+@pytest.mark.parametrize(
+    "probability,lti,previous_default,expected",
+    [
+        (0.05, 0.60, "N", "large relative to income"),       # LTI dominates
+        (0.02, 0.01, "Y", "recorded prior default"),         # history dominates
+        (0.90, 0.05, "N", "resembles historical defaults"),  # model dominates
+    ],
+)
+def test_advice_names_the_top_risk_driver(probability, lti, previous_default, expected):
+    advice = build_advice(_assessment(probability, lti, previous_default))
+    assert advice[-1].startswith("Top driver:")
+    assert expected in advice[-1]
+
+
+def test_advice_has_no_driver_line_when_nothing_contributes():
+    advice = build_advice(_assessment(0.0, 0.0, "N"))
+    assert not any(line.startswith("Top driver:") for line in advice)
 
 
 # --- Presentation-layer integrity (requirement 6 additions) -----------------
@@ -271,7 +330,7 @@ def test_inputs_fingerprint_changes_with_inputs():
 
 def test_policy_grade_labelled_as_heuristic():
     """The sidebar must not present the policy grade as a lender-assigned grade."""
-    app_source = Path("app.py").read_text(encoding="utf-8")
+    app_source = (config.PROJECT_ROOT / "app.py").read_text(encoding="utf-8")
     assert '"**Loan grade**"' not in app_source, (
         "app.py still uses the misleading 'Loan grade' label"
     )
@@ -282,7 +341,7 @@ def test_policy_grade_labelled_as_heuristic():
 
 def test_readme_confusion_matrix_matches_metrics():
     """Regression: README metrics must equal the saved evaluation report."""
-    readme = Path("README.md").read_text(encoding="utf-8")
+    readme = (config.PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     m = load_metrics()
     tn, fp, fn, tp = (
         m["confusion_matrix"]["tn"],
@@ -295,5 +354,5 @@ def test_readme_confusion_matrix_matches_metrics():
 
 
 def test_readme_states_probabilities_are_uncalibrated():
-    readme = Path("README.md").read_text(encoding="utf-8")
+    readme = (config.PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     assert "not calibrated" in readme
