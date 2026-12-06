@@ -40,6 +40,7 @@ RiskPulse follows a strict separation of concerns: `app.py` acts solely as a pre
 RiskPulse/
 ├── app.py                      # Streamlit presentation dashboard
 ├── train_model.py              # End-to-end training and evaluation pipeline
+├── backtest_policy.py          # Back-tests the decision policy against observed defaults
 ├── requirements.txt            # Runtime dependencies
 ├── requirements-dev.txt        # Development and testing dependencies
 ├── .gitignore                  # Git ignore rules for Python, logs, and artifacts
@@ -65,6 +66,7 @@ RiskPulse/
 │   ├── inspect_data.py         # Summary profiling script for the raw dataset
 │   └── clean_data.py           # Rebuilds reference profiles from raw data
 └── tests/
+    ├── test_backtest.py        # Backtest helpers on small synthetic data
     ├── test_model_validity.py  # Pipeline integrity, schema compatibility, boundary tests
     ├── test_stale_flow.py      # Input validation, UI state flow, and zero-income guards
     └── test_theme_contrast.py  # WCAG AA contrast regression suite for light and dark modes
@@ -171,15 +173,27 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 | `15.0% – 35.0%` | **Medium** | **Manual Review** | Route to credit analyst; verify income and bank statements. |
 | `> 35.0%` | **High** | **Decline** | Request outside policy; suggest smaller amount, shorter tenor, or guarantor. |
 
-**Policy backtest** (5-fold out-of-fold model probabilities over all 32,409 cleaned applicants; the score above applied to each):
+**Policy backtest** (5-fold out-of-fold predictions; 32,409 applicants, overall default rate 21.9%):
 
-| Decision | Share of applicants | Observed default rate | Share of all defaults inside |
-| --- | --- | --- | --- |
-| Approve | 55% | 6.3% | 16% |
-| Manual Review | 24% | 16.8% | 18% |
-| Decline | 21% | 68.4% | 66% |
+| Decision | Policy score: share | Policy score: default rate | Policy score: defaults inside | Model only: share | Model only: default rate | Model only: defaults inside |
+| --- | --- | --- | --- | --- | --- | --- |
+| Approve | 55.2% | 6.3% | 16% | 58.6% | 6.6% | 18% |
+| Manual review | 23.7% | 16.8% | 18% | 22.9% | 18.9% | 20% |
+| Decline | 21.1% | 68.4% | 66% | 18.5% | 73.8% | 62% |
 
-The score's ROC AUC is 0.868, against 0.869 for the model probability alone. Among applicants with a prior default, 5% reach "Approve" (observed default rate 6.2%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
+| Measure | Policy score | Model only |
+| --- | --- | --- |
+| ROC AUC of the ranking | 0.868 | 0.869 |
+| Applicants approved | 55.2% | 58.6% |
+| Defaults approved (missed, share of all defaults) | 15.9% | 17.7% |
+| Defaults declined (caught, share of all defaults) | 66.0% | 62.5% |
+| Good applicants declined (share of non-defaults) | 8.6% | 6.2% |
+
+Bands: Approve below 15%, Manual review up to 35%, Decline above. "Defaults inside" is the share of all observed defaults that fall in that band.
+
+Compared with splitting the same applicants on the model probability alone (same 15%/35% bands), the policy score approves about 3 points fewer applicants (55.2% vs 58.6%), lets through fewer defaults (15.9% vs 17.7% of all defaults) and declines more of them (66.0% vs 62.5%), at the price of declining more applicants who would have repaid (8.6% vs 6.2%). The ranking quality is essentially unchanged (ROC AUC 0.868 vs 0.869). Among applicants with a prior default, 5% reach "Approve" (observed default rate 6.2%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
+
+Reproduce the tables with `python backtest_policy.py --cv` (out-of-fold predictions, as above) or `python backtest_policy.py` (the hold-out test split used for the metrics in this README). Add `--out reports/policy_backtest.md` to save the markdown.
 
 ---
 
