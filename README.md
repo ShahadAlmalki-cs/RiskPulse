@@ -57,6 +57,7 @@ RiskPulse/
 │   ├── risk_pipeline.pkl       # Fitted Pipeline (imputer + one-hot encoder + RandomForest)
 │   ├── feature_schema.json     # Feature names, categories, and preprocessing contract
 │   ├── metrics.json            # Verified hold-out test set evaluation report
+│   ├── precision_recall_curve.png  # Precision-recall curve with the swept thresholds marked
 │   └── backup_pre_setc/        # Reference model artifacts from earlier iterations
 ├── data/
 │   ├── credit_risk_dataset.csv # Raw credit risk dataset
@@ -123,7 +124,7 @@ The classifier is a `RandomForestClassifier` (100 estimators, default parameters
 | --- | --- | --- |
 | **Accuracy** | **88.48%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
 | **Precision** | **87.74%** | When the model predicts default, it is correct ~88% of the time. |
-| **Recall (Default Class)** | **55.01%** | Proportion of actual defaulting borrowers captured at the standard 0.5 decision threshold. |
+| **Recall (Default Class)** | **55.01%** | Proportion of actual defaulting borrowers captured at the conventional 0.5 decision threshold (see the threshold table below; the app does not use 0.5). |
 | **F1 Score** | **67.62%** | Harmonic mean of precision and recall for the default class. |
 | **ROC AUC** | **0.8749** | Discrimination ability across all classification thresholds. |
 | **PR-AUC (Average Precision)** | **0.7811** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
@@ -138,6 +139,32 @@ The classifier is a `RandomForestClassifier` (100 estimators, default parameters
 | --- | --- | --- |
 | **Actual Non-Default (`0`)** | 4,955 (TN) | 109 (FP) |
 | **Actual Default (`1`)** | 638 (FN) | 780 (TP) |
+
+### Thresholds, Precision-Recall and the Policy Decision
+
+The headline precision, recall, F1 and accuracy above are computed at a decision threshold of **0.5**: an applicant counts as a predicted default when the model probability is at least 50%. That cut-off is a convention, and **the dashboard does not use it**. At 0.5 the model catches 55% of the defaults, so it would miss 45% of them. The table shows how the same hold-out predictions behave at other cut-offs (`threshold_report` in `models/metrics.json`, printed by `train_model.py`):
+
+| Threshold | Precision | Recall | F1 | Applicants flagged |
+| --- | --- | --- | --- | --- |
+| 0.15 | 44.6% | 82.9% | 58.0% | 40.7% |
+| 0.20 | 52.7% | 77.5% | 62.7% | 32.2% |
+| 0.25 | 59.7% | 72.5% | 65.5% | 26.6% |
+| 0.30 | 66.7% | 67.8% | 67.2% | 22.2% |
+| 0.35 | 73.1% | 63.8% | 68.1% | 19.1% |
+| 0.40 | 78.4% | 60.9% | 68.6% | 17.0% |
+| 0.45 | 82.9% | 58.0% | 68.2% | 15.3% |
+| 0.50 | 87.7% | 55.0% | 67.6% | 13.7% |
+
+![Precision-recall curve of the model on the hold-out test set, with the thresholds above marked](models/precision_recall_curve.png)
+
+Lowering the threshold catches more defaults (higher recall) but flags many more applicants who would have repaid (lower precision). F1 is highest around 0.40 and is nearly flat between 0.30 and 0.45, so no single cut-off is "correct": the right one depends on how a missed default compares with a wrongly declined applicant, which is a business decision, not a statistical one.
+
+How this relates to the decision the app shows:
+
+- The policy is not one threshold on the model probability. It applies two cut-offs, 15% and 35%, to the **policy score** (model probability plus the LTI and prior-default premiums), which creates three outcomes: Approve, Manual Review and Decline. The two cut-offs are rows of the table (0.15 and 0.35), but the table scores the model probability alone, not the policy score.
+- Read the 0.35 row as "Decline-like" behaviour (precision 73%, recall 64%) and the 0.15 row as "anything other than Approve" (recall 83% at the price of flagging 41% of applicants).
+- The measures that describe the decisions the app actually makes are in the **Policy backtest** below (`python backtest_policy.py`): the share of applicants in each band, the default rate inside it, and the defaults that slip through "Approve". Precision and recall at 0.5 describe the classifier, not the policy.
+- The PR-AUC (0.7811 against a 0.2188 baseline) summarises the whole curve and is the threshold-free measure to quote for the model.
 
 ### Note on Probability Calibration
 

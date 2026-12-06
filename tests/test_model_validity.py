@@ -239,6 +239,67 @@ def test_saved_metrics_are_internally_consistent():
     assert m["roc_auc"] > 0.5
 
 
+def test_threshold_report_matches_headline_metrics_at_the_default_cutoff():
+    m = load_metrics()
+    assert m["decision_threshold"] == 0.5
+    row = next(r for r in m["threshold_report"] if r["threshold"] == m["decision_threshold"])
+    for key in ("precision", "recall", "f1", "accuracy"):
+        assert row[key] == pytest.approx(m[key], abs=1e-4), key
+    cm = m["confusion_matrix"]
+    assert (row["tn"], row["fp"], row["fn"], row["tp"]) == (cm["tn"], cm["fp"], cm["fn"], cm["tp"])
+
+
+def test_threshold_report_is_consistent_and_covers_the_policy_band_edges():
+    m = load_metrics()
+    rows = m["threshold_report"]
+    thresholds = [r["threshold"] for r in rows]
+    assert thresholds == sorted(thresholds)
+    assert {config.LOW_RISK_MAX, config.MEDIUM_RISK_MAX} <= set(thresholds)
+
+    total_defaults = m["confusion_matrix"]["tp"] + m["confusion_matrix"]["fn"]
+    for r in rows:
+        assert r["tn"] + r["fp"] + r["fn"] + r["tp"] == m["n_test"]
+        assert r["tp"] + r["fn"] == total_defaults  # the defaults never change
+        assert r["precision"] == pytest.approx(r["tp"] / (r["tp"] + r["fp"]), abs=1e-4)
+        assert r["recall"] == pytest.approx(r["tp"] / total_defaults, abs=1e-4)
+        assert r["flagged_share"] == pytest.approx((r["tp"] + r["fp"]) / m["n_test"], abs=1e-4)
+    # Raising the cut-off flags fewer applicants and can only lose defaults.
+    recalls = [r["recall"] for r in rows]
+    flagged = [r["flagged_share"] for r in rows]
+    assert recalls == sorted(recalls, reverse=True)
+    assert flagged == sorted(flagged, reverse=True)
+
+
+def test_precision_recall_curve_in_metrics_is_well_formed():
+    curve = load_metrics()["precision_recall_curve"]
+    assert len(curve["threshold"]) == len(curve["precision"]) == len(curve["recall"]) > 10
+    assert curve["threshold"] == sorted(curve["threshold"])
+    assert all(0.0 <= v <= 1.0 for v in curve["precision"] + curve["recall"])
+    assert curve["recall"] == sorted(curve["recall"], reverse=True)
+
+
+def test_threshold_report_on_a_tiny_example():
+    import numpy as np
+
+    from train_model import precision_recall_points, threshold_report
+
+    y = pd.Series([0, 0, 1, 1])
+    proba = np.array([0.1, 0.4, 0.35, 0.8])
+    strict, lenient = threshold_report(y, proba, thresholds=(0.5, 0.3))
+
+    # 0.5 flags only the 0.8 applicant: one default caught, one missed.
+    assert (strict["tp"], strict["fp"], strict["fn"], strict["tn"]) == (1, 0, 1, 2)
+    assert strict["precision"] == 1.0 and strict["recall"] == 0.5
+    assert strict["f1"] == pytest.approx(2 / 3, abs=1e-4)
+    assert strict["flagged_share"] == 0.25
+    # 0.3 flags three: both defaults caught, one good applicant flagged.
+    assert (lenient["tp"], lenient["fp"], lenient["fn"], lenient["tn"]) == (2, 1, 0, 1)
+    assert lenient["recall"] == 1.0 and lenient["precision"] == pytest.approx(2 / 3, abs=1e-4)
+
+    curve = precision_recall_points(y, proba)
+    assert len(curve["threshold"]) == len(curve["precision"]) == len(curve["recall"])
+
+
 # --- Risk score / decision logic -------------------------------------------
 def test_score_is_model_probability_plus_small_premiums():
     contributions = {c.signal: c for c in blend_signals(0.5, 0.5, "N")}

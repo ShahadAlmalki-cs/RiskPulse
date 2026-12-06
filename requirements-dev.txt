@@ -1,1 +1,2 @@
 pytest>=8.0
+matplotlib>=3.8   # precision-recall plot written by train_model.py (optional)

@@ -3,7 +3,10 @@
 Products (all under ``models/``):
     risk_pipeline.pkl     Pipeline(imputer + encoder + RandomForest)
     feature_schema.json   feature names, order, categories, missing policy
-    metrics.json          hold-out evaluation report
+    metrics.json          hold-out evaluation report, incl. a threshold sweep and
+                          the precision-recall curve
+    precision_recall_curve.png
+                          the curve with the swept thresholds marked (needs matplotlib)
 
 Run from the project root:  python train_model.py
 """
@@ -17,6 +20,7 @@ import sklearn
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
+import numpy as np
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -24,6 +28,7 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -34,6 +39,15 @@ from sklearn.preprocessing import OneHotEncoder
 
 from src import config
 from src.data_prep import clean_data, load_raw_data, split_features_target
+
+# The headline precision / recall / F1 / accuracy in metrics.json use this cut-off,
+# a convention. The dashboard does not apply it: it decides on policy score bands.
+DEFAULT_THRESHOLD = 0.5
+# Cut-offs reported side by side. 0.15 and 0.35 are the policy's own band edges
+# (config.LOW_RISK_MAX and config.MEDIUM_RISK_MAX), the rest span the usual range.
+THRESHOLDS = (0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+PR_CURVE_PATH = config.MODELS_DIR / "precision_recall_curve.png"
+MAX_CURVE_POINTS = 200
 
 
 def build_pipeline() -> Pipeline:
@@ -74,14 +88,99 @@ def build_pipeline() -> Pipeline:
     )
 
 
+def threshold_report(
+    y_true: pd.Series, proba: np.ndarray, thresholds: tuple[float, ...] = THRESHOLDS
+) -> list[dict]:
+    """Precision, recall, F1 and accuracy for the default class at each cut-off.
+
+    An applicant is flagged as a likely default when ``probability >= threshold``.
+    Raising the threshold flags fewer applicants: precision tends to rise while
+    recall (the share of defaults caught) can only fall.
+    """
+    y = np.asarray(y_true)
+    rows = []
+    for threshold in thresholds:
+        pred = (proba >= threshold).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
+        rows.append(
+            {
+                "threshold": round(float(threshold), 2),
+                "precision": round(float(precision_score(y, pred, zero_division=0)), 4),
+                "recall": round(float(recall_score(y, pred, zero_division=0)), 4),
+                "f1": round(float(f1_score(y, pred, zero_division=0)), 4),
+                "accuracy": round(float(accuracy_score(y, pred)), 4),
+                "flagged_share": round(float(pred.mean()), 4),
+                "tn": int(tn),
+                "fp": int(fp),
+                "fn": int(fn),
+                "tp": int(tp),
+            }
+        )
+    return rows
+
+
+def precision_recall_points(y_true: pd.Series, proba: np.ndarray) -> dict:
+    """The precision-recall curve as plain lists (at most ``MAX_CURVE_POINTS``)."""
+    precision, recall, thresholds = precision_recall_curve(y_true, proba)
+    # The last (precision=1, recall=0) point has no threshold; keep arrays aligned.
+    precision, recall = precision[:-1], recall[:-1]
+    if len(thresholds) > MAX_CURVE_POINTS:
+        keep = np.linspace(0, len(thresholds) - 1, MAX_CURVE_POINTS).astype(int)
+        precision, recall, thresholds = precision[keep], recall[keep], thresholds[keep]
+    return {
+        "threshold": [round(float(t), 4) for t in thresholds],
+        "precision": [round(float(v), 4) for v in precision],
+        "recall": [round(float(v), 4) for v in recall],
+    }
+
+
+def plot_precision_recall(
+    curve: dict, report: list[dict], base_rate: float, path=PR_CURVE_PATH
+) -> bool:
+    """Save the curve with the swept thresholds marked. Returns False without matplotlib."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return False
+
+    fig, ax = plt.subplots(figsize=(6.4, 4.6), dpi=150)
+    ax.plot(curve["recall"], curve["precision"], color="#3569D4", linewidth=2, label="Random Forest")
+    ax.axhline(base_rate, color="#7A8599", linestyle="--", linewidth=1, label=f"Chance ({base_rate:.1%} default rate)")
+    ax.scatter([r["recall"] for r in report], [r["precision"] for r in report], color="#0B1528", zorder=3, s=22)
+    for row in report:
+        ax.annotate(
+            f"{row['threshold']:.2f}",
+            (row["recall"], row["precision"]),
+            textcoords="offset points",
+            xytext=(5, 6),
+            fontsize=7.5,
+            color="#0B1528",
+        )
+    ax.set_xlabel("Recall (share of defaults caught)")
+    ax.set_ylabel("Precision (share of flags that default)")
+    ax.set_title("Precision-recall curve, hold-out test set")
+    ax.set_xlim(0, 1.0)
+    ax.set_ylim(0, 1.02)
+    ax.grid(alpha=0.25)
+    ax.legend(loc="lower left", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return True
+
+
 def evaluate(pipeline: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
     proba = pipeline.predict_proba(X_test)[:, 1]
-    pred = (proba >= 0.5).astype(int)
+    pred = (proba >= DEFAULT_THRESHOLD).astype(int)
     cm = confusion_matrix(y_test, pred)
     tn, fp, fn, tp = cm.ravel()
     report = classification_report(y_test, pred, output_dict=True, zero_division=0)
     return {
         "feature_set": "C (pre-pricing, pre-approval)",
+        "decision_threshold": DEFAULT_THRESHOLD,
         "accuracy": round(float(accuracy_score(y_test, pred)), 4),
         "precision": round(float(precision_score(y_test, pred, zero_division=0)), 4),
         "recall": round(float(recall_score(y_test, pred, zero_division=0)), 4),
@@ -91,6 +190,8 @@ def evaluate(pipeline: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dic
         "brier": round(float(brier_score_loss(y_test, proba)), 4),
         "default_recall": round(float(tp / (tp + fn)), 4),
         "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+        "threshold_report": threshold_report(y_test, proba),
+        "precision_recall_curve": precision_recall_points(y_test, proba),
         "n_train": None,  # filled by caller
         "n_test": int(len(X_test)),
         "test_default_rate": round(float(y_test.mean()), 4),
@@ -104,6 +205,16 @@ def evaluate(pipeline: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dic
             for label in sorted(y_test.unique())
         },
     }
+
+
+def print_threshold_report(report: list[dict]) -> None:
+    print(f"\nDefault class at different cut-offs (headline metrics use {DEFAULT_THRESHOLD}):")
+    print("  threshold  precision  recall     f1  flagged")
+    for row in report:
+        print(
+            f"  {row['threshold']:>9.2f}  {row['precision']:>9.4f}  {row['recall']:>6.4f}"
+            f"  {row['f1']:.4f}  {row['flagged_share']:>7.1%}"
+        )
 
 
 def main() -> None:
@@ -149,6 +260,7 @@ def main() -> None:
     print(f"Brier           : {metrics['brier']:.4f}")
     print(f"Default recall  : {metrics['default_recall']:.4f}")
     print(f"Confusion matrix: {metrics['confusion_matrix']}")
+    print_threshold_report(metrics["threshold_report"])
 
     config.MODELS_DIR.mkdir(exist_ok=True)
     joblib.dump(pipeline, config.PIPELINE_PATH)
@@ -175,6 +287,14 @@ def main() -> None:
     print(f"\nPipeline saved to : {config.PIPELINE_PATH}")
     print(f"Schema saved to   : {config.SCHEMA_PATH}")
     print(f"Metrics saved to  : {config.METRICS_PATH}")
+    if plot_precision_recall(
+        metrics["precision_recall_curve"],
+        metrics["threshold_report"],
+        metrics["test_default_rate"],
+    ):
+        print(f"PR curve saved to : {PR_CURVE_PATH}")
+    else:
+        print("PR curve not drawn: install matplotlib (pip install -r requirements-dev.txt).")
 
 
 if __name__ == "__main__":
