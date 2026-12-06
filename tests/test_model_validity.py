@@ -240,10 +240,21 @@ def test_saved_metrics_are_internally_consistent():
 
 
 # --- Risk score / decision logic -------------------------------------------
-def test_blend_weights_sum_to_one():
-    contributions = blend_signals(0.5, 0.5, "N")
-    assert len(contributions) == 3
-    assert sum(c.weight for c in contributions) == pytest.approx(1.0)
+def test_score_is_model_probability_plus_small_premiums():
+    contributions = {c.signal: c for c in blend_signals(0.5, 0.5, "N")}
+    assert set(contributions) == {"Model", "LTI", "History"}
+    # The model enters as is; the policy signals can only add small premiums.
+    assert contributions["Model"].weight == pytest.approx(1.0)
+    assert contributions["Model"].points == pytest.approx(0.5)
+    assert contributions["LTI"].weight == pytest.approx(config.LTI_WEIGHT)
+    assert contributions["History"].weight == pytest.approx(config.HISTORY_WEIGHT)
+
+
+def test_premiums_alone_can_never_decline_an_applicant():
+    """With a 0% model probability the two premiums must stay below the Decline band."""
+    worst = blend_signals(0.0, 10.0, "Y")
+    assert sum(c.points for c in worst) < config.MEDIUM_RISK_MAX
+    assert classify_risk(sum(c.points for c in worst)) != "High"
 
 
 def test_decision_boundaries():
@@ -255,7 +266,50 @@ def test_decision_boundaries():
 
 def test_lti_risk_bounds():
     assert lti_risk(0) == pytest.approx(0.0, abs=1e-9)
-    assert 0 <= lti_risk(1000) <= 1  # saturating curve asymptotes to 1
+    assert 0 <= lti_risk(1000) <= 1  # the premium level never exceeds 1
+
+
+def test_lti_premium_ramp():
+    """Zero up to 30% LTI, full from 60%, linear in between."""
+    assert lti_risk(0.10) == 0.0
+    assert lti_risk(config.LTI_PREMIUM_START) == 0.0
+    assert lti_risk(0.45) == pytest.approx(0.5)
+    assert lti_risk(config.LTI_PREMIUM_FULL) == 1.0
+    assert lti_risk(5.0) == 1.0
+    levels = [lti_risk(x / 100) for x in range(0, 101)]
+    assert levels == sorted(levels)  # never decreases as the loan grows
+
+
+def test_ordinary_loan_to_income_adds_nothing_to_the_score():
+    """The model already prices LTI; below 30% the score is just its probability."""
+    for lti in (0.0, 0.10, 0.1667, 0.25, 0.30):
+        assessment = _assessment(0.10, lti, "N")
+        assert assessment.score == pytest.approx(0.10)
+
+
+def test_default_profile_is_approved_when_the_model_sees_low_risk():
+    """Regression: income 60k, loan 10k (LTI 16.7%), model 2% used to be Manual review."""
+    assessment = _assessment(0.02, 10_000 / 60_000, "N")
+    assert assessment.score == pytest.approx(0.02)
+    assert assessment.level == "Low"
+    assert assessment.decision == "Approve"
+
+
+def test_prior_default_adds_its_premium_and_needs_a_very_low_model_probability():
+    low = _assessment(0.04, 0.10, "Y")
+    assert low.score == pytest.approx(0.04 + config.HISTORY_WEIGHT)
+    assert low.level == "Low"  # still approvable when the model sees almost no risk
+    assert _assessment(0.06, 0.10, "Y").level == "Medium"
+
+
+def test_score_is_capped_at_one_and_never_below_the_model_probability():
+    capped = _assessment(0.98, 1.0, "Y")
+    assert capped.score == pytest.approx(1.0)
+    assert capped.level == "High"
+    for probability in (0.02, 0.2, 0.6, 0.98):
+        for lti in (0.05, 0.4, 2.0):
+            for prior in ("N", "Y"):
+                assert _assessment(probability, lti, prior).score >= probability
 
 
 def test_policy_grade_boundaries():

@@ -241,7 +241,7 @@ def _reference(values: dict[str, object]) -> RiskAssessment:
 OUTCOME_CASES = {
     # income, loan, prior default -> expected policy decision
     "Approve": (80_000, 5_000, "N"),
-    "Manual review": (60_000, 10_000, "N"),
+    "Manual review": (50_000, 10_000, "Y"),
     "Decline": (30_000, 200_000, "Y"),
 }
 

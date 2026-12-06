@@ -79,12 +79,15 @@ def calculate_model_confidence(default_probability: float) -> float:
 
 
 def lti_risk(loan_to_income: float) -> float:
-    """Map loan-to-income to 0-1 with a smooth saturating curve.
+    """Map loan-to-income to a 0-1 premium level.
 
-    Risk starts near zero for tiny loans and approaches 1 as the loan dwarfs
-    the income, without ever jumping between hard buckets.
+    Zero up to ``LTI_PREMIUM_START`` (30%), one from ``LTI_PREMIUM_FULL`` (60%),
+    linear in between, so the score changes continuously with the inputs.
+    Ordinary ratios therefore add nothing: the model already prices them.
     """
-    return -math.expm1(-max(loan_to_income, 0.0) / config.LTI_RISK_SCALE)
+    span = config.LTI_PREMIUM_FULL - config.LTI_PREMIUM_START
+    level = (loan_to_income - config.LTI_PREMIUM_START) / span
+    return min(max(level, 0.0), 1.0)
 
 
 def history_risk(previous_default: str) -> float:
@@ -93,11 +96,11 @@ def history_risk(previous_default: str) -> float:
 
 
 # --- Blending --------------------------------------------------------------
-# The blended score is a POLICY OVERLAY, not a model output: it re-weights the
-# model probability with explicit LTI and prior-default signals. Both of those
-# already enter the model as features, so the blend intentionally double-counts
-# affordability and credit history — it exists to make the policy emphasis
-# transparent and auditable, not because it adds statistical information.
+# The score is the model probability plus two explicit policy premiums (a high
+# loan-to-income and a recorded prior default), capped at 100%. It is a POLICY
+# OVERLAY, not a model output. LTI and prior default already enter the model as
+# features, so the premiums are deliberately small: they keep the policy
+# emphasis visible and auditable without counting the same evidence twice.
 # The 15%/35% decision bands are policy choices, not optimised thresholds.
 # See README "Decision policy" for the documented limitations.
 @dataclass(frozen=True)
@@ -128,7 +131,8 @@ class RiskAssessment:
 
     @property
     def score(self) -> float:
-        return sum(item.points for item in self.contributions)
+        """Sum of the contributions, capped at 100%."""
+        return min(1.0, sum(item.points for item in self.contributions))
 
     @property
     def level(self) -> str:
@@ -144,7 +148,7 @@ def blend_signals(
     loan_to_income: float,
     previous_default: str,
 ) -> list[Contribution]:
-    """Split the blended score into its three weighted contributions."""
+    """Split the score into the model probability and the two policy premiums."""
     signals = {
         "Model": (model_probability, WEIGHTS["Model"]),
         "LTI": (lti_risk(loan_to_income), WEIGHTS["LTI"]),

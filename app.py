@@ -1347,8 +1347,8 @@ def render_signal_cards(assessment: RiskAssessment) -> None:
                      style="width: {assessment.score * 100:.1f}%;"></div></div>
                 <div class="rp-bar-spacer"></div>
                 <div class="rp-signal-meta">
-                    40% model + 40% LTI + 20% prior default, set by policy.
-                    Drives the decision; not a model output.
+                    Model probability plus policy premiums (high LTI, prior
+                    default). Drives the decision; not a model output.
                 </div>
             </div>
             """,
@@ -1383,6 +1383,7 @@ def render_contribution_chart(assessment: RiskAssessment) -> None:
         for item in assessment.contributions
     ]
     frame = pd.DataFrame(rows).sort_values("Points", ascending=True)
+    axis_max = max(20, math.ceil(frame["Points"].max() / 10) * 10)
 
     with st.container(border=True):
         header_column, spacer_column = st.columns([3, 1])
@@ -1391,15 +1392,16 @@ def render_contribution_chart(assessment: RiskAssessment) -> None:
         with spacer_column:
             st.caption("Policy score")
         st.caption(
-            "Points each factor adds to the blended policy score (weight × "
-            "signal risk). The bars sum to the final score."
+            "Points each factor adds to the policy score (weight × signal "
+            "risk). The bars sum to the final score, capped at 100%."
         )
         st.echarts_chart(
             {
                 "dataset": {"source": frame},
                 "grid": {"left": 8, "right": 40, "top": 8, "bottom": 8, "containLabel": True},
-                # Axis counts percentage points; the heaviest weight is 40%.
-                "xAxis": {"type": "value", "max": 40, "axisLabel": {"formatter": "{value}%"}},
+                # Axis counts percentage points; sized to the largest bar so the
+                # small policy premiums stay readable next to the model probability.
+                "xAxis": {"type": "value", "max": axis_max, "axisLabel": {"formatter": "{value}%"}},
                 "yAxis": {"type": "category"},
                 "tooltip": {"trigger": "axis"},
                 "color": SIGNAL_COLORS,
@@ -1423,7 +1425,7 @@ def render_contribution_chart(assessment: RiskAssessment) -> None:
             ),
         )
 
-        st.markdown("**Weights & signal risk**")
+        st.markdown("**Score components**")
         st.dataframe(
             pd.DataFrame(
                 [
@@ -1439,13 +1441,15 @@ def render_contribution_chart(assessment: RiskAssessment) -> None:
             hide_index=True,
             width="stretch",
             column_config={
-                "Weight": st.column_config.NumberColumn(format="percent"),
+                "Weight": st.column_config.NumberColumn(
+                    "Max points", format="percent"
+                ),
                 "Signal risk": st.column_config.NumberColumn(format="percent"),
                 "Points": st.column_config.ProgressColumn(
                     "Points added", format="percent", min_value=0.0, max_value=1.0
                 ),
             },
-            alt="Table of factor weights, signal risk and points added",
+            alt="Table of score components, signal risk and points added",
         )
 
 
@@ -1696,21 +1700,23 @@ def render_methodology(metrics: dict) -> None:
 
     with col1:
         with st.container(border=True):
-            st.subheader("Blend weights")
+            st.subheader("Score components")
             st.dataframe(
-                pd.DataFrame({"Signal": list(WEIGHTS), "Weight": list(WEIGHTS.values())}),
+                pd.DataFrame({"Signal": list(WEIGHTS), "Max points": list(WEIGHTS.values())}),
                 hide_index=True,
                 width="stretch",
                 column_config={
-                    "Weight": st.column_config.ProgressColumn(
-                        "Weight", format="percent", min_value=0.0, max_value=1.0
+                    "Max points": st.column_config.ProgressColumn(
+                        "Max points", format="percent", min_value=0.0, max_value=1.0
                     )
                 },
-                alt="Table of blend weights per risk signal",
+                alt="Table of maximum score points per risk signal",
             )
             st.caption(
-                "Model probability is bounded to 2%–98%; LTI risk follows a "
-                "smooth saturating curve, so scores change continuously with inputs."
+                "The score is the model probability (bounded to 2%–98%) plus up to "
+                f"{config.LTI_WEIGHT:.0%} for a high loan-to-income "
+                f"({config.LTI_PREMIUM_START:.0%}–{config.LTI_PREMIUM_FULL:.0%}) and "
+                f"{config.HISTORY_WEIGHT:.0%} for a prior default, capped at 100%."
             )
 
     with col2:
@@ -2004,7 +2010,7 @@ with st.container(horizontal=True):
         )
         for item in assessment.contributions:
             st.markdown(
-                f"- **{item.label}** — weight {item.weight:.0%} × risk "
+                f"- **{item.label}** — max {item.weight:.0%} × risk "
                 f"{item.value:.1%} = **{item.points:.1%} points**"
             )
         if not metrics:

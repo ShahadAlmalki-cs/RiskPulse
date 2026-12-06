@@ -12,7 +12,7 @@ The application combines a supervised machine learning model (Random Forest) tra
 
 - **Application-Time Screening:** Restricted exclusively to features available when an applicant applies (age, income, employment duration, home ownership, credit history length, prior default, requested amount, and loan purpose). Post-decision variables such as lender-assigned loan grades and quoted interest rates are strictly excluded.
 - **Dual-Signal Architecture:** Clear architectural separation between the machine learning model's default probability estimate and the rule-based policy score.
-- **Auditable Policy Overlay:** A transparent, deterministic 40/40/20 weighted blend combining the model's clipped probability, a continuous loan-to-income (LTI) risk curve, and past default records.
+- **Auditable Policy Overlay:** A transparent, deterministic score: the model's clipped probability plus two small, capped policy premiums (a high loan-to-income ratio and a recorded prior default).
 - **Transparent Decisioning:** Deterministic mapping to Approve (< 15%), Manual Review (15%–35%), or Decline (> 35%), accompanied by risk driver identification and actionable next steps.
 - **Empirical Model Evaluation:** Evaluated on a hold-out test set (6,482 applicants) across class-imbalance metrics: PR-AUC, default recall, ROC AUC, and Brier score.
 - **Dual-Theme Dashboard:** High-contrast Streamlit interface supporting light and dark modes with WCAG AA-compliant contrast ratios.
@@ -150,19 +150,19 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 ```
 [ Applicant Inputs ]
          │
-         ├──► [ scikit-learn Pipeline ] ────► Model Default Probability (2% – 98%) [Weight: 40%]
+         ├──► [ scikit-learn Pipeline ] ────► Model Default Probability (2% – 98%) [Weight: 100%]
          │
-         ├──► [ LTI Calculation ]       ────► LTI Risk Curve (0% – 100%)         [Weight: 40%] ──► Blended Score ──► Decision Rule
+         ├──► [ LTI Calculation ]       ────► LTI Premium Level (0% – 100%)        [Max: +10 pts] ──► Blended Score ──► Decision Rule
          │
-         └──► [ Bureau Default Check ]  ────► History Flag (0% or 100%)          [Weight: 20%]
+         └──► [ Bureau Default Check ]  ────► History Flag (0% or 100%)           [Max: +10 pts]
 ```
 
 1. **Model Default Probability:** The raw tree vote share from the Random Forest model, clipped to `[0.02, 0.98]`. This is the sole statistically trained and evaluated metric.
-2. **Blended Risk Score (Policy Overlay):** An illustrative, rule-based screening score combining three factors:
-   $$\text{Blended Score} = 0.40 \times P(\text{Default}) + 0.40 \times \text{Risk}_{\text{LTI}} + 0.20 \times \text{Flag}_{\text{Default}}$$
-   - $\text{Risk}_{\text{LTI}} = 1 - \exp\left(-\frac{\text{LTI}}{0.35}\right)$: A continuous saturating function that penalizes excessive loan-to-income ratios.
+2. **Blended Risk Score (Policy Overlay):** An illustrative, rule-based screening score: the model probability plus two explicit premiums, capped at 100%:
+   $$\text{Blended Score} = \min\left(1,\; P(\text{Default}) + 0.10 \times \text{Level}_{\text{LTI}} + 0.10 \times \text{Flag}_{\text{Default}}\right)$$
+   - $\text{Level}_{\text{LTI}} = \text{clip}\left(\frac{\text{LTI} - 0.30}{0.60 - 0.30},\, 0,\, 1\right)$: zero up to 30% loan-to-income, the full premium from 60%, linear in between. Ordinary ratios add nothing because the model already prices them; in the training data default rates jump at roughly 30% LTI.
    - $\text{Flag}_{\text{Default}} \in \{0.0, 1.0\}$: Binary indicator of past credit default on file.
-   - *Design note:* LTI and prior default are already features within the Random Forest model. The blended score intentionally re-weights them to enforce underwriting policy priorities (affordability and repayment history). It is an illustrative policy overlay, not an independent statistical model.
+   - *Design note:* LTI and prior default are already features within the Random Forest model, so the premiums are deliberately small guardrails rather than a second full estimate. An earlier 40/40/20 weighted blend counted the same evidence twice: in a 5-fold out-of-fold backtest it lowered ROC AUC from 0.869 (model alone) to 0.842, made "Approve" unreachable for any LTI above about 15% and for every applicant with a prior default, and approved only 31% of applicants.
 3. **Recommendation:** A deterministic mapping from the blended score to an underwriting action:
 
 | Blended Risk Score | Risk Level | Policy Decision | Operational Action |
@@ -170,6 +170,16 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 | `< 15.0%` | **Low** | **Approve** | Eligible for automated standard approval. |
 | `15.0% – 35.0%` | **Medium** | **Manual Review** | Route to credit analyst; verify income and bank statements. |
 | `> 35.0%` | **High** | **Decline** | Request outside policy; suggest smaller amount, shorter tenor, or guarantor. |
+
+**Policy backtest** (5-fold out-of-fold model probabilities over all 32,409 cleaned applicants; the score above applied to each):
+
+| Decision | Share of applicants | Observed default rate | Share of all defaults inside |
+| --- | --- | --- | --- |
+| Approve | 55% | 6.3% | 16% |
+| Manual Review | 24% | 16.8% | 18% |
+| Decline | 21% | 68.4% | 66% |
+
+The score's ROC AUC is 0.868, against 0.869 for the model probability alone. Among applicants with a prior default, 5% reach "Approve" (observed default rate 6.2%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
 
 ---
 
@@ -251,7 +261,7 @@ python -m pytest tests -q
 
 - **Dataset Origin:** The model is trained on an open-source personal loan dataset. It does not reflect BNPL micro-instalment behaviors, specific merchant risk categories, or regional economic conditions.
 - **Uncalibrated Probabilities:** Output probabilities reflect tree ensemble vote distributions and have not undergone isotonic calibration.
-- **Policy Weights:** The 40/40/20 weights and 15%/35% decision bands represent illustrative underwriting heuristics rather than mathematically loss-optimized business boundaries.
+- **Policy Premiums and Bands:** The 10-point premiums, the 30%–60% LTI ramp and the 15%/35% decision bands represent illustrative underwriting heuristics rather than mathematically loss-optimized business boundaries.
 - **Session-Only Storage:** Assessment history is stored in Streamlit session memory and resets when the browser session ends.
 
 ---

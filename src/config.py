@@ -63,16 +63,21 @@ RAW_INPUT_CATEGORICAL_FIELDS = (
     "cb_person_default_on_file",
 )
 
-# --- Risk blending ---------------------------------------------------------
-# NOTE: these weights are policy choices, not statistically optimised, and they
-# are documented as such in the README. LTI and prior default already enter the
-# model as features, so the blend is an overlay, not an independent signal.
-MODEL_WEIGHT = 0.40
-LTI_WEIGHT = 0.40
-HISTORY_WEIGHT = 0.20
+# --- Risk score ------------------------------------------------------------
+# score = model probability + two explicit policy premiums (capped at 100%).
+# LTI and prior default already enter the model as features, so the premiums are
+# small guardrails on top of it, not a second full estimate: re-weighting them
+# heavily would count the same evidence twice. The values below are policy
+# choices, not statistically optimised, and are documented as such in the README.
+MODEL_WEIGHT = 1.00  # the model probability enters the score as is
+LTI_WEIGHT = 0.10  # largest premium (score points) for a very high loan-to-income
+HISTORY_WEIGHT = 0.10  # premium (score points) for a recorded prior default
 
-# Smoothing scale of the loan-to-income risk curve (larger = more forgiving).
-LTI_RISK_SCALE = 0.35
+# The LTI premium is zero up to LTI_PREMIUM_START and reaches its maximum at
+# LTI_PREMIUM_FULL, rising linearly in between. In the training data default
+# rates jump at roughly 30% LTI, and the model already captures that jump.
+LTI_PREMIUM_START = 0.30
+LTI_PREMIUM_FULL = 0.60
 # Keep model probabilities away from absolute certainty before blending.
 MODEL_PROBABILITY_MIN = 0.02
 MODEL_PROBABILITY_MAX = 0.98
