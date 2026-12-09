@@ -1,0 +1,191 @@
+{
+  "folds": 5,
+  "tuned_on": "training split only; the test split is not used",
+  "selection_rule": "smallest pickle among configurations whose mean CV PR-AUC is within one standard error of the best",
+  "results": [
+    {
+      "max_depth": null,
+      "min_samples_leaf": 1,
+      "cv_pr_auc": 0.768,
+      "cv_pr_auc_std": 0.0036,
+      "cv_roc_auc": 0.8636,
+      "cv_brier": 0.0932,
+      "train_roc_auc": 1.0,
+      "size_mb": 54.8
+    },
+    {
+      "max_depth": null,
+      "min_samples_leaf": 2,
+      "cv_pr_auc": 0.7746,
+      "cv_pr_auc_std": 0.0042,
+      "cv_roc_auc": 0.8659,
+      "cv_brier": 0.0922,
+      "train_roc_auc": 0.9989,
+      "size_mb": 39.0
+    },
+    {
+      "max_depth": null,
+      "min_samples_leaf": 3,
+      "cv_pr_auc": 0.7758,
+      "cv_pr_auc_std": 0.0044,
+      "cv_roc_auc": 0.867,
+      "cv_brier": 0.092,
+      "train_roc_auc": 0.9937,
+      "size_mb": 30.5
+    },
+    {
+      "max_depth": null,
+      "min_samples_leaf": 5,
+      "cv_pr_auc": 0.7775,
+      "cv_pr_auc_std": 0.0036,
+      "cv_roc_auc": 0.8689,
+      "cv_brier": 0.0918,
+      "train_roc_auc": 0.9798,
+      "size_mb": 21.9
+    },
+    {
+      "max_depth": null,
+      "min_samples_leaf": 10,
+      "cv_pr_auc": 0.7753,
+      "cv_pr_auc_std": 0.0047,
+      "cv_roc_auc": 0.8675,
+      "cv_brier": 0.0928,
+      "train_roc_auc": 0.9522,
+      "size_mb": 13.3
+    },
+    {
+      "max_depth": null,
+      "min_samples_leaf": 20,
+      "cv_pr_auc": 0.7721,
+      "cv_pr_auc_std": 0.0051,
+      "cv_roc_auc": 0.866,
+      "cv_brier": 0.0944,
+      "train_roc_auc": 0.9221,
+      "size_mb": 7.7
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 1,
+      "cv_pr_auc": 0.7771,
+      "cv_pr_auc_std": 0.0045,
+      "cv_roc_auc": 0.8697,
+      "cv_brier": 0.0917,
+      "train_roc_auc": 0.9455,
+      "size_mb": 11.0
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 2,
+      "cv_pr_auc": 0.7774,
+      "cv_pr_auc_std": 0.0045,
+      "cv_roc_auc": 0.8696,
+      "cv_brier": 0.0918,
+      "train_roc_auc": 0.9393,
+      "size_mb": 10.1
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 3,
+      "cv_pr_auc": 0.7768,
+      "cv_pr_auc_std": 0.0042,
+      "cv_roc_auc": 0.8692,
+      "cv_brier": 0.092,
+      "train_roc_auc": 0.9354,
+      "size_mb": 9.3
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 5,
+      "cv_pr_auc": 0.7763,
+      "cv_pr_auc_std": 0.0044,
+      "cv_roc_auc": 0.8687,
+      "cv_brier": 0.0922,
+      "train_roc_auc": 0.928,
+      "size_mb": 8.0
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 10,
+      "cv_pr_auc": 0.7745,
+      "cv_pr_auc_std": 0.0042,
+      "cv_roc_auc": 0.8676,
+      "cv_brier": 0.093,
+      "train_roc_auc": 0.9162,
+      "size_mb": 6.2
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 20,
+      "cv_pr_auc": 0.7706,
+      "cv_pr_auc_std": 0.0044,
+      "cv_roc_auc": 0.8651,
+      "cv_brier": 0.0947,
+      "train_roc_auc": 0.9023,
+      "size_mb": 4.4
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 1,
+      "cv_pr_auc": 0.7746,
+      "cv_pr_auc_std": 0.0053,
+      "cv_roc_auc": 0.8671,
+      "cv_brier": 0.092,
+      "train_roc_auc": 0.9991,
+      "size_mb": 35.8
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 2,
+      "cv_pr_auc": 0.7763,
+      "cv_pr_auc_std": 0.0042,
+      "cv_roc_auc": 0.8682,
+      "cv_brier": 0.0917,
+      "train_roc_auc": 0.9938,
+      "size_mb": 29.0
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 3,
+      "cv_pr_auc": 0.777,
+      "cv_pr_auc_std": 0.0042,
+      "cv_roc_auc": 0.8682,
+      "cv_brier": 0.0917,
+      "train_roc_auc": 0.9867,
+      "size_mb": 24.3
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 5,
+      "cv_pr_auc": 0.7773,
+      "cv_pr_auc_std": 0.0044,
+      "cv_roc_auc": 0.8687,
+      "cv_brier": 0.0918,
+      "train_roc_auc": 0.9725,
+      "size_mb": 18.5
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 10,
+      "cv_pr_auc": 0.775,
+      "cv_pr_auc_std": 0.0047,
+      "cv_roc_auc": 0.8678,
+      "cv_brier": 0.0929,
+      "train_roc_auc": 0.9475,
+      "size_mb": 12.1
+    },
+    {
+      "max_depth": 18,
+      "min_samples_leaf": 20,
+      "cv_pr_auc": 0.7714,
+      "cv_pr_auc_std": 0.0047,
+      "cv_roc_auc": 0.8654,
+      "cv_brier": 0.0945,
+      "train_roc_auc": 0.9211,
+      "size_mb": 7.3
+    }
+  ],
+  "chosen": {
+    "max_depth": 12,
+    "min_samples_leaf": 5
+  }
+}

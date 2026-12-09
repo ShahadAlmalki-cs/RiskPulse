@@ -300,6 +300,69 @@ def test_threshold_report_on_a_tiny_example():
     assert len(curve["threshold"]) == len(curve["precision"]) == len(curve["recall"])
 
 
+# --- Regularised forest -----------------------------------------------------
+def test_saved_pipeline_uses_the_configured_forest_settings():
+    forest = load_pipeline().named_steps["model"]
+    assert forest.n_estimators == config.RF_N_ESTIMATORS
+    assert forest.max_depth == config.RF_MAX_DEPTH
+    assert forest.min_samples_leaf == config.RF_MIN_SAMPLES_LEAF
+
+
+def test_configured_settings_are_the_tuned_choice():
+    import json
+
+    from tune_model import GRID_MAX_DEPTH, GRID_MIN_SAMPLES_LEAF, choose_configuration
+
+    tuning = json.loads((config.MODELS_DIR / "tuning_results.json").read_text(encoding="utf-8"))
+    assert len(tuning["results"]) == len(GRID_MAX_DEPTH) * len(GRID_MIN_SAMPLES_LEAF)
+    assert tuning["chosen"] == {
+        "max_depth": config.RF_MAX_DEPTH,
+        "min_samples_leaf": config.RF_MIN_SAMPLES_LEAF,
+    }
+    # The recorded choice follows from the recorded results and the selection rule.
+    rule = choose_configuration(tuning["results"], folds=tuning["folds"])
+    assert (rule["max_depth"], rule["min_samples_leaf"]) == (
+        config.RF_MAX_DEPTH,
+        config.RF_MIN_SAMPLES_LEAF,
+    )
+
+
+def test_choose_configuration_takes_the_smallest_model_within_one_standard_error():
+    from tune_model import choose_configuration
+
+    def entry(pr_auc, size_mb):
+        return {"cv_pr_auc": pr_auc, "cv_pr_auc_std": 0.0036, "size_mb": size_mb}
+
+    results = [
+        entry(0.7775, 21.9),  # best PR-AUC, but large
+        entry(0.7763, 8.0),   # within one standard error (0.0036 / sqrt(5) = 0.0016)
+        entry(0.7745, 6.2),   # smaller, but outside one standard error
+        entry(0.7680, 54.8),  # the original fully grown forest
+    ]
+    assert choose_configuration(results)["size_mb"] == 8.0
+
+
+def test_saved_pipeline_is_compact():
+    assert config.PIPELINE_PATH.stat().st_size < 25_000_000  # was 55 MB when fully grown
+
+
+def test_forest_does_not_memorise_the_training_set():
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import train_test_split
+
+    X, y = split_features_target(clean_data(load_raw_data()))
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=config.TEST_SIZE, random_state=config.RANDOM_STATE, stratify=y
+    )
+    pipeline = load_pipeline()
+    train_auc = roc_auc_score(y_train, pipeline.predict_proba(X_train)[:, 1])
+    test_auc = roc_auc_score(y_test, pipeline.predict_proba(X_test)[:, 1])
+
+    assert train_auc < 0.97  # a fully grown forest scored 1.000
+    assert test_auc == pytest.approx(load_metrics()["roc_auc"], abs=1e-4)
+    assert train_auc - test_auc < 0.10
+
+
 # --- Risk score / decision logic -------------------------------------------
 def test_score_is_model_probability_plus_small_premiums():
     contributions = {c.signal: c for c in blend_signals(0.5, 0.5, "N")}

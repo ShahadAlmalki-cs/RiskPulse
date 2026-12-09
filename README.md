@@ -40,6 +40,7 @@ RiskPulse follows a strict separation of concerns: `app.py` acts solely as a pre
 RiskPulse/
 ├── app.py                      # Streamlit presentation dashboard
 ├── train_model.py              # End-to-end training and evaluation pipeline
+├── tune_model.py               # Cross-validated RandomForest regularisation search
 ├── backtest_policy.py          # Back-tests the decision policy against observed defaults
 ├── requirements.txt            # Runtime dependencies
 ├── requirements-dev.txt        # Development and testing dependencies
@@ -58,6 +59,7 @@ RiskPulse/
 │   ├── feature_schema.json     # Feature names, categories, and preprocessing contract
 │   ├── metrics.json            # Verified hold-out test set evaluation report
 │   ├── precision_recall_curve.png  # Precision-recall curve with the swept thresholds marked
+│   ├── tuning_results.json     # All tuned configurations and the chosen one
 │   └── backup_pre_setc/        # Reference model artifacts from earlier iterations
 ├── data/
 │   ├── credit_risk_dataset.csv # Raw credit risk dataset
@@ -116,55 +118,81 @@ The model is trained on a public personal-loan credit risk dataset containing ap
 
 ## Model Evaluation & Performance
 
-The classifier is a `RandomForestClassifier` (100 estimators, default parameters, `random_state=42`) evaluated on a held-out test split of 6,482 applicants.
+The classifier is a `RandomForestClassifier` (100 estimators, `max_depth=12`, `min_samples_leaf=5`, `random_state=42`; the two regularisation settings were chosen by cross-validation, see below) evaluated on a held-out test split of 6,482 applicants.
 
 ### Hold-Out Test Metrics (`models/metrics.json`)
 
 | Metric | Verified Value | Interpretation |
 | --- | --- | --- |
-| **Accuracy** | **88.48%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
-| **Precision** | **87.74%** | When the model predicts default, it is correct ~88% of the time. |
-| **Recall (Default Class)** | **55.01%** | Proportion of actual defaulting borrowers captured at the conventional 0.5 decision threshold (see the threshold table below; the app does not use 0.5). |
-| **F1 Score** | **67.62%** | Harmonic mean of precision and recall for the default class. |
-| **ROC AUC** | **0.8749** | Discrimination ability across all classification thresholds. |
-| **PR-AUC (Average Precision)** | **0.7811** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
-| **Brier Score** | **0.0904** | Mean squared probability error (lower is better). |
+| **Accuracy** | **88.35%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
+| **Precision** | **92.77%** | When the model predicts default, it is correct ~93% of the time. |
+| **Recall (Default Class)** | **50.71%** | Proportion of actual defaulting borrowers captured at the conventional 0.5 decision threshold (see the threshold table below; the app does not use 0.5). |
+| **F1 Score** | **65.57%** | Harmonic mean of precision and recall for the default class. |
+| **ROC AUC** | **0.8781** | Discrimination ability across all classification thresholds. |
+| **PR-AUC (Average Precision)** | **0.7868** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
+| **Brier Score** | **0.0902** | Mean squared probability error (lower is better). |
 | **Test Set Size** | **6,482** | 5,064 non-defaults (`0`) and 1,418 defaults (`1`). |
 
 ### Confusion Matrix (Test Split)
 
-- **TN / FP / FN / TP:** `4,955 / 109 / 638 / 780`
+- **TN / FP / FN / TP:** `5,008 / 56 / 699 / 719`
 
 | | Predicted Non-Default | Predicted Default |
 | --- | --- | --- |
-| **Actual Non-Default (`0`)** | 4,955 (TN) | 109 (FP) |
-| **Actual Default (`1`)** | 638 (FN) | 780 (TP) |
+| **Actual Non-Default (`0`)** | 5,008 (TN) | 56 (FP) |
+| **Actual Default (`1`)** | 699 (FN) | 719 (TP) |
 
 ### Thresholds, Precision-Recall and the Policy Decision
 
-The headline precision, recall, F1 and accuracy above are computed at a decision threshold of **0.5**: an applicant counts as a predicted default when the model probability is at least 50%. That cut-off is a convention, and **the dashboard does not use it**. At 0.5 the model catches 55% of the defaults, so it would miss 45% of them. The table shows how the same hold-out predictions behave at other cut-offs (`threshold_report` in `models/metrics.json`, printed by `train_model.py`):
+The headline precision, recall, F1 and accuracy above are computed at a decision threshold of **0.5**: an applicant counts as a predicted default when the model probability is at least 50%. That cut-off is a convention, and **the dashboard does not use it**. At 0.5 the model catches 51% of the defaults, so it would miss 49% of them. The table shows how the same hold-out predictions behave at other cut-offs (`threshold_report` in `models/metrics.json`, printed by `train_model.py`):
 
 | Threshold | Precision | Recall | F1 | Applicants flagged |
 | --- | --- | --- | --- | --- |
-| 0.15 | 44.6% | 82.9% | 58.0% | 40.7% |
-| 0.20 | 52.7% | 77.5% | 62.7% | 32.2% |
-| 0.25 | 59.7% | 72.5% | 65.5% | 26.6% |
-| 0.30 | 66.7% | 67.8% | 67.2% | 22.2% |
-| 0.35 | 73.1% | 63.8% | 68.1% | 19.1% |
-| 0.40 | 78.4% | 60.9% | 68.6% | 17.0% |
-| 0.45 | 82.9% | 58.0% | 68.2% | 15.3% |
-| 0.50 | 87.7% | 55.0% | 67.6% | 13.7% |
+| 0.15 | 46.7% | 80.5% | 59.1% | 37.7% |
+| 0.20 | 58.2% | 73.8% | 65.1% | 27.7% |
+| 0.25 | 68.9% | 67.6% | 68.3% | 21.5% |
+| 0.30 | 75.7% | 63.5% | 69.0% | 18.3% |
+| 0.35 | 80.2% | 59.9% | 68.6% | 16.4% |
+| 0.40 | 85.8% | 56.6% | 68.2% | 14.4% |
+| 0.45 | 89.0% | 53.7% | 67.0% | 13.2% |
+| 0.50 | 92.8% | 50.7% | 65.6% | 12.0% |
 
 ![Precision-recall curve of the model on the hold-out test set, with the thresholds above marked](models/precision_recall_curve.png)
 
-Lowering the threshold catches more defaults (higher recall) but flags many more applicants who would have repaid (lower precision). F1 is highest around 0.40 and is nearly flat between 0.30 and 0.45, so no single cut-off is "correct": the right one depends on how a missed default compares with a wrongly declined applicant, which is a business decision, not a statistical one.
+Lowering the threshold catches more defaults (higher recall) but flags many more applicants who would have repaid (lower precision). F1 is highest at 0.30 and stays within about one point of that from 0.25 to 0.40, so no single cut-off is "correct": the right one depends on how a missed default compares with a wrongly declined applicant, which is a business decision, not a statistical one.
 
 How this relates to the decision the app shows:
 
 - The policy is not one threshold on the model probability. It applies two cut-offs, 15% and 35%, to the **policy score** (model probability plus the LTI and prior-default premiums), which creates three outcomes: Approve, Manual Review and Decline. The two cut-offs are rows of the table (0.15 and 0.35), but the table scores the model probability alone, not the policy score.
-- Read the 0.35 row as "Decline-like" behaviour (precision 73%, recall 64%) and the 0.15 row as "anything other than Approve" (recall 83% at the price of flagging 41% of applicants).
+- Read the 0.35 row as "Decline-like" behaviour (precision 80%, recall 60%) and the 0.15 row as "anything other than Approve" (recall 81% at the price of flagging 38% of applicants).
 - The measures that describe the decisions the app actually makes are in the **Policy backtest** below (`python backtest_policy.py`): the share of applicants in each band, the default rate inside it, and the defaults that slip through "Approve". Precision and recall at 0.5 describe the classifier, not the policy.
-- The PR-AUC (0.7811 against a 0.2188 baseline) summarises the whole curve and is the threshold-free measure to quote for the model.
+- The PR-AUC (0.7868 against a 0.2188 baseline) summarises the whole curve and is the threshold-free measure to quote for the model.
+
+### Regularisation and Model Size (`tune_model.py`)
+
+The first version used a fully grown forest (`max_depth=None`, `min_samples_leaf=1`): its training ROC AUC was 1.000 (it memorised the training set) and the pickled pipeline was 54.8 MB. `tune_model.py` cross-validates a small grid (3 values of `max_depth` × 6 of `min_samples_leaf`, 5 folds) on the **training split only**; the test split is not touched. The rule is the smallest pickle among the configurations whose mean cross-validated PR-AUC is within one standard error of the best. Selected rows (all 18 are in `models/tuning_results.json`):
+
+| max_depth | min_samples_leaf | CV PR-AUC | Train ROC AUC | Pickle size | |
+| --- | --- | --- | --- | --- | --- |
+| none | 1 | 0.7680 (±0.0036) | 1.000 | 54.8 MB | original |
+| none | 5 | 0.7775 (±0.0036) | 0.980 | 21.9 MB | best CV PR-AUC |
+| 12 | 1 | 0.7771 (±0.0045) | 0.946 | 11.0 MB |  |
+| 12 | 5 | 0.7763 (±0.0044) | 0.928 | 8.0 MB | **chosen** |
+| 12 | 10 | 0.7745 (±0.0042) | 0.916 | 6.2 MB |  |
+| 12 | 20 | 0.7706 (±0.0044) | 0.902 | 4.4 MB |  |
+
+Every regularised setting scored at least as well as the original in cross-validation. The chosen one is the smallest that stays within one standard error of the best. On the untouched hold-out split, before and after:
+
+| | Fully grown forest | Chosen (`max_depth=12`, `min_samples_leaf=5`) |
+| --- | --- | --- |
+| ROC AUC | 0.8749 | 0.8781 |
+| PR-AUC | 0.7811 | 0.7868 |
+| Brier score | 0.0904 | 0.0902 |
+| Train ROC AUC | 1.000 | 0.928 |
+| Pickle size | 54.8 MB | 8.0 MB |
+| Precision / recall at 0.5 | 87.7% / 55.0% | 92.8% / 50.7% |
+
+The threshold-free measures improve slightly and the file is about 85% smaller. The gain in PR-AUC is modest (about the size of the fold-to-fold spread), so the main benefits are the smaller artifact and a model that no longer memorises. Precision and recall at 0.5 moved in opposite directions because the regularised forest produces smoother, less extreme probabilities, so fewer applicants reach 0.5: this is a shift along the same curve, not a loss of ranking quality (see the threshold table above).
 
 ### Note on Probability Calibration
 
@@ -191,7 +219,7 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
    $$\text{Blended Score} = \min\left(1,\; P(\text{Default}) + 0.10 \times \text{Level}_{\text{LTI}} + 0.10 \times \text{Flag}_{\text{Default}}\right)$$
    - $\text{Level}_{\text{LTI}} = \text{clip}\left(\frac{\text{LTI} - 0.30}{0.60 - 0.30},\, 0,\, 1\right)$: zero up to 30% loan-to-income, the full premium from 60%, linear in between. Ordinary ratios add nothing because the model already prices them; in the training data default rates jump at roughly 30% LTI.
    - $\text{Flag}_{\text{Default}} \in \{0.0, 1.0\}$: Binary indicator of past credit default on file.
-   - *Design note:* LTI and prior default are already features within the Random Forest model, so the premiums are deliberately small guardrails rather than a second full estimate. An earlier 40/40/20 weighted blend counted the same evidence twice: in a 5-fold out-of-fold backtest it lowered ROC AUC from 0.869 (model alone) to 0.842, made "Approve" unreachable for any LTI above about 15% and for every applicant with a prior default, and approved only 31% of applicants.
+   - *Design note:* LTI and prior default are already features within the Random Forest model, so the premiums are deliberately small guardrails rather than a second full estimate. An earlier 40/40/20 weighted blend counted the same evidence twice: in a 5-fold out-of-fold backtest it lowered ROC AUC from 0.873 (model alone) to 0.833, made "Approve" unreachable for any LTI above about 15% and for every applicant with a prior default, and approved only 31% of applicants.
 3. **Recommendation:** A deterministic mapping from the blended score to an underwriting action:
 
 | Blended Risk Score | Risk Level | Policy Decision | Operational Action |
@@ -204,21 +232,21 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 
 | Decision | Policy score: share | Policy score: default rate | Policy score: defaults inside | Model only: share | Model only: default rate | Model only: defaults inside |
 | --- | --- | --- | --- | --- | --- | --- |
-| Approve | 55.2% | 6.3% | 16% | 58.6% | 6.6% | 18% |
-| Manual review | 23.7% | 16.8% | 18% | 22.9% | 18.9% | 20% |
-| Decline | 21.1% | 68.4% | 66% | 18.5% | 73.8% | 62% |
+| Approve | 59.2% | 6.7% | 18% | 62.2% | 6.9% | 20% |
+| Manual review | 21.7% | 18.7% | 19% | 21.5% | 21.1% | 21% |
+| Decline | 19.2% | 72.2% | 63% | 16.3% | 79.8% | 60% |
 
 | Measure | Policy score | Model only |
 | --- | --- | --- |
-| ROC AUC of the ranking | 0.868 | 0.869 |
-| Applicants approved | 55.2% | 58.6% |
-| Defaults approved (missed, share of all defaults) | 15.9% | 17.7% |
-| Defaults declined (caught, share of all defaults) | 66.0% | 62.5% |
-| Good applicants declined (share of non-defaults) | 8.6% | 6.2% |
+| ROC AUC of the ranking | 0.869 | 0.873 |
+| Applicants approved | 59.2% | 62.2% |
+| Defaults approved (missed, share of all defaults) | 18.2% | 19.6% |
+| Defaults declined (caught, share of all defaults) | 63.3% | 59.7% |
+| Good applicants declined (share of non-defaults) | 6.8% | 4.2% |
 
 Bands: Approve below 15%, Manual review up to 35%, Decline above. "Defaults inside" is the share of all observed defaults that fall in that band.
 
-Compared with splitting the same applicants on the model probability alone (same 15%/35% bands), the policy score approves about 3 points fewer applicants (55.2% vs 58.6%), lets through fewer defaults (15.9% vs 17.7% of all defaults) and declines more of them (66.0% vs 62.5%), at the price of declining more applicants who would have repaid (8.6% vs 6.2%). The ranking quality is essentially unchanged (ROC AUC 0.868 vs 0.869). Among applicants with a prior default, 5% reach "Approve" (observed default rate 6.2%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
+Compared with splitting the same applicants on the model probability alone (same 15%/35% bands), the policy score approves about 3 points fewer applicants (59.2% vs 62.2%), lets through fewer defaults (18.2% vs 19.6% of all defaults) and declines more of them (63.3% vs 59.7%), at the price of declining more applicants who would have repaid (6.8% vs 4.2%). Its ranking is slightly weaker than the model's (ROC AUC 0.869 vs 0.873): the premiums add policy emphasis, not information. Among applicants with a prior default, 2% reach "Approve" (observed default rate 1.8%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
 
 Reproduce the tables with `python backtest_policy.py --cv` (out-of-fold predictions, as above) or `python backtest_policy.py` (the hold-out test split used for the metrics in this README). Add `--out reports/policy_backtest.md` to save the markdown.
 

@@ -50,8 +50,15 @@ PR_CURVE_PATH = config.MODELS_DIR / "precision_recall_curve.png"
 MAX_CURVE_POINTS = 200
 
 
-def build_pipeline() -> Pipeline:
-    """Pre-pricing pipeline: impute and encode, then classify."""
+def build_pipeline(
+    max_depth: int | None = config.RF_MAX_DEPTH,
+    min_samples_leaf: int = config.RF_MIN_SAMPLES_LEAF,
+) -> Pipeline:
+    """Pre-pricing pipeline: impute and encode, then classify.
+
+    ``max_depth`` and ``min_samples_leaf`` regularise the forest; the defaults are
+    the cross-validated choice recorded in ``src/config.py`` (see tune_model.py).
+    """
     numeric = Pipeline(
         [("impute", SimpleImputer(strategy="median"))]
     )
@@ -82,7 +89,13 @@ def build_pipeline() -> Pipeline:
             ("preprocess", preprocessor),
             (
                 "model",
-                RandomForestClassifier(random_state=config.RANDOM_STATE, n_jobs=-1),
+                RandomForestClassifier(
+                    n_estimators=config.RF_N_ESTIMATORS,
+                    max_depth=max_depth,
+                    min_samples_leaf=min_samples_leaf,
+                    random_state=config.RANDOM_STATE,
+                    n_jobs=-1,
+                ),
             ),
         ]
     )

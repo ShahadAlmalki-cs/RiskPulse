@@ -23,6 +23,15 @@ TARGET_COLUMN = "loan_status"
 TEST_SIZE = 0.20
 RANDOM_STATE = 42
 
+# RandomForest settings. A fully grown forest (max_depth=None, min_samples_leaf=1)
+# memorised the training set (train AUC 1.0) and pickled to 55 MB. These two values
+# were chosen by tune_model.py (5-fold CV on the training split, see
+# models/tuning_results.json) as the smallest model within one standard error of the
+# best cross-validated PR-AUC.
+RF_N_ESTIMATORS = 100
+RF_MAX_DEPTH = 12
+RF_MIN_SAMPLES_LEAF = 5
+
 # --- Set C feature schema --------------------------------------------------
 # Pre-pricing, pre-approval credit risk assessment.
 #
