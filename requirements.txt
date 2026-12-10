@@ -1,8 +1,15 @@
 # RiskPulse runtime dependencies
 # Install with: pip install -r requirements.txt
+#
+# The four pinned libraries are the exact versions the saved model
+# (models/risk_pipeline.pkl) was trained and verified with. They are also recorded in
+# models/feature_schema.json, and the app refuses to load the model when scikit-learn
+# or numpy differ (see src/artifacts.py). After changing a pin, retrain with
+# `python train_model.py` so the schema records the new versions.
+# These versions need Python 3.12 or newer.
 
 streamlit>=1.67.0   # dashboard UI, KPI cards, ECharts charts
-pandas>=2.2.0       # data preparation and tables
-numpy>=1.26.0       # numeric helpers
-scikit-learn>=1.4.0 # pipeline (imputer + encoder) and RandomForest classifier
-joblib>=1.3.0       # pipeline persistence
+pandas==3.0.6        # data preparation and tables
+numpy==2.5.4         # numeric helpers
+scikit-learn==1.9.1  # pipeline (imputer + encoder) and RandomForest classifier
+joblib==1.6.0        # pipeline persistence

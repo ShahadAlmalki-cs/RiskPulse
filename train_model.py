@@ -38,6 +38,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 from src import config
+from src.artifacts import installed_versions
 from src.data_prep import clean_data, load_raw_data, split_features_target
 
 # The headline precision / recall / F1 / accuracy in metrics.json use this cut-off,
@@ -294,6 +295,8 @@ def main() -> None:
         "excluded": metrics["excluded_features"],
         "missing_value_policy": metrics["missing_value_policy"],
         "sklearn_version": sklearn.__version__,
+        # Checked by src.artifacts.load_pipeline before the pickle is opened.
+        "library_versions": installed_versions(),
     }
     config.SCHEMA_PATH.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 

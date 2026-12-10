@@ -69,5 +69,11 @@
     "numeric": "median imputation (fitted on train only)",
     "categorical": "most_frequent imputation (fitted on train only)"
   },
-  "sklearn_version": "1.9.1"
+  "sklearn_version": "1.9.1",
+  "library_versions": {
+    "scikit-learn": "1.9.1",
+    "pandas": "3.0.6",
+    "numpy": "2.5.4",
+    "joblib": "1.6.0"
+  }
 }

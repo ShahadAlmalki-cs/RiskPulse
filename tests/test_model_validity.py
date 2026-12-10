@@ -300,6 +300,100 @@ def test_threshold_report_on_a_tiny_example():
     assert len(curve["threshold"]) == len(curve["precision"]) == len(curve["recall"])
 
 
+# --- Library versions -------------------------------------------------------
+RECORDED = {"scikit-learn": "1.9.1", "pandas": "3.0.6", "numpy": "2.5.4", "joblib": "1.6.0"}
+
+
+def test_installed_libraries_match_the_versions_the_model_was_saved_with(schema):
+    from src.artifacts import installed_versions, recorded_versions, verify_library_versions
+
+    recorded = recorded_versions(schema)
+    assert set(recorded) == {"scikit-learn", "pandas", "numpy", "joblib"}
+    # Raises if scikit-learn / numpy differ; returns notes for pandas / joblib only.
+    assert verify_library_versions(recorded, installed_versions()) == []
+
+
+def test_requirements_pin_the_versions_recorded_in_the_schema(schema):
+    from src.artifacts import CRITICAL_PACKAGES
+
+    pins = {}
+    for line in (config.PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        if "==" in line:
+            name, version = line.split("==")
+            pins[name.strip().lower()] = version.strip()
+
+    assert set(CRITICAL_PACKAGES) <= set(pins), "every critical library must be pinned with =="
+    for name in CRITICAL_PACKAGES:
+        assert pins[name] == schema["library_versions"][name], name
+
+
+def test_matching_versions_pass_without_notes():
+    from src.artifacts import verify_library_versions
+
+    assert verify_library_versions(RECORDED, dict(RECORDED)) == []
+
+
+def test_a_different_scikit_learn_is_rejected_even_for_a_patch_release():
+    from src.artifacts import ArtifactVersionError, verify_library_versions
+
+    with pytest.raises(ArtifactVersionError, match="scikit-learn: model saved with 1.9.1, installed 1.9.2"):
+        verify_library_versions(RECORDED, {**RECORDED, "scikit-learn": "1.9.2"})
+
+
+def test_numpy_of_another_major_version_is_rejected_but_a_minor_difference_is_not():
+    from src.artifacts import ArtifactVersionError, verify_library_versions
+
+    with pytest.raises(ArtifactVersionError, match="numpy"):
+        verify_library_versions(RECORDED, {**RECORDED, "numpy": "1.26.4"})
+    notes = verify_library_versions(RECORDED, {**RECORDED, "numpy": "2.6.0"})
+    assert notes == ["numpy: model saved with 2.5.4, installed 2.6.0"]
+
+
+def test_pandas_and_joblib_differences_only_produce_notes():
+    from src.artifacts import verify_library_versions
+
+    notes = verify_library_versions(
+        RECORDED, {**RECORDED, "pandas": "3.1.0", "joblib": "1.7.0"}
+    )
+    assert len(notes) == 2 and any("pandas" in n for n in notes) and any("joblib" in n for n in notes)
+
+
+def test_a_missing_critical_library_is_rejected():
+    from src.artifacts import ArtifactVersionError, verify_library_versions
+
+    with pytest.raises(ArtifactVersionError, match="not installed"):
+        verify_library_versions(RECORDED, {**RECORDED, "scikit-learn": "not installed"})
+
+
+def test_older_schemas_that_only_recorded_scikit_learn_are_still_checked():
+    from src.artifacts import ArtifactVersionError, recorded_versions, verify_library_versions
+
+    legacy = {"sklearn_version": "1.9.1"}
+    assert recorded_versions(legacy) == {"scikit-learn": "1.9.1"}
+    verify_library_versions(recorded_versions(legacy), {**RECORDED})
+    with pytest.raises(ArtifactVersionError):
+        verify_library_versions(recorded_versions(legacy), {**RECORDED, "scikit-learn": "1.8.0"})
+
+
+def test_load_pipeline_checks_versions_before_opening_the_pickle(tmp_path):
+    from src.artifacts import ArtifactVersionError
+    import src.artifacts as artifacts
+
+    # A path that does not exist: if the version check ran first, it would raise
+    # ArtifactVersionError instead of FileNotFoundError when the versions differ.
+    real = artifacts.installed_versions
+    artifacts.installed_versions = lambda: {**real(), "scikit-learn": "0.0.1"}
+    try:
+        with pytest.raises(ArtifactVersionError):
+            artifacts.load_pipeline(tmp_path / "missing.pkl")
+    finally:
+        artifacts.installed_versions = real
+    # With matching versions the same call reaches joblib and reports the missing file.
+    with pytest.raises(FileNotFoundError):
+        artifacts.load_pipeline(tmp_path / "missing.pkl")
+
+
 # --- Regularised forest -----------------------------------------------------
 def test_saved_pipeline_uses_the_configured_forest_settings():
     forest = load_pipeline().named_steps["model"]

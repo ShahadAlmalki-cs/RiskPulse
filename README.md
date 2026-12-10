@@ -23,7 +23,7 @@ The application combines a supervised machine learning model (Random Forest) tra
 
 | Layer | Technologies |
 | --- | --- |
-| **Language & Runtime** | Python 3.10+ (tested on Python 3.12) |
+| **Language & Runtime** | Python 3.12+ (the pinned library versions require it) |
 | **Machine Learning** | scikit-learn (RandomForestClassifier, Pipeline, ColumnTransformer) |
 | **Data Processing** | pandas, NumPy |
 | **Artifact Persistence** | joblib, JSON |
@@ -256,7 +256,7 @@ Reproduce the tables with `python backtest_policy.py --cv` (out-of-fold predicti
 
 ### Prerequisites
 
-- Python 3.10, 3.11, or 3.12 (developed and verified on Python 3.12)
+- Python 3.12 or newer (the pinned `numpy` requires it; developed and verified on Python 3.12)
 - Git
 
 ### 1. Clone the Repository
@@ -287,6 +287,16 @@ pip install -r requirements.txt
 # Optional: Install development and test dependencies
 pip install -r requirements-dev.txt
 ```
+
+**Library versions are pinned on purpose.** `scikit-learn`, `pandas`, `numpy` and `joblib` are fixed in `requirements.txt` to the exact versions the saved model was trained with, and `models/feature_schema.json` records the same versions (`library_versions`). A pickled scikit-learn pipeline has no guarantee of loading, or of predicting the same values, under another scikit-learn version. So `load_pipeline()` compares the installed versions with the recorded ones **before** it opens the pickle:
+
+| Library | Rule | On mismatch |
+| --- | --- | --- |
+| `scikit-learn` | exactly the recorded version | error; the app shows "Library versions do not match the model" |
+| `numpy` | same major version (pickles are not portable between 1.x and 2.x) | error |
+| `pandas`, `joblib` | any version | warning only |
+
+If you change a pin, retrain with `python train_model.py`; it rewrites `feature_schema.json` with the versions it ran under. The tests fail if `requirements.txt` and the schema drift apart.
 
 ---
 

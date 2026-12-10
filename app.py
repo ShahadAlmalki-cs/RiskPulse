@@ -40,6 +40,7 @@ import streamlit as st
 
 from src import config
 from src.artifacts import (
+    ArtifactVersionError,
     load_metrics,
     load_pipeline,
     load_reference_profiles,
@@ -1890,6 +1891,9 @@ except FileNotFoundError:
         title="Model not found",
         icon=":material/error:",
     )
+    st.stop()
+except ArtifactVersionError as exc:
+    st.error(str(exc), title="Library versions do not match the model", icon=":material/error:")
     st.stop()
 
 metrics = get_metrics()
