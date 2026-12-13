@@ -14,6 +14,9 @@ MODELS_DIR = PROJECT_ROOT / "models"
 
 RAW_DATASET_PATH = DATA_DIR / "credit_risk_dataset.csv"
 REFERENCE_DATASET_PATH = DATA_DIR / "reference_profiles.csv"
+# The portfolio view only needs the loan-to-income of past applicants, so the
+# reference file keeps nothing else (no pricing columns, no outcome).
+REFERENCE_COLUMNS = ("loan_percent_income",)
 PIPELINE_PATH = MODELS_DIR / "risk_pipeline.pkl"
 SCHEMA_PATH = MODELS_DIR / "feature_schema.json"
 METRICS_PATH = MODELS_DIR / "metrics.json"

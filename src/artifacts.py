@@ -113,7 +113,7 @@ def load_metrics(path=config.METRICS_PATH) -> dict[str, Any]:
 
 
 def load_reference_profiles(path=config.REFERENCE_DATASET_PATH) -> pd.DataFrame:
-    """Load the deduplicated raw frame behind the portfolio view.
+    """Load the historical loan-to-income values behind the portfolio view.
 
     Returns an empty frame when the reference data is unavailable so the app
     can still score individual applicants.

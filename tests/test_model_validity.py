@@ -10,7 +10,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src import config
-from src.artifacts import load_metrics, load_pipeline, predict_default_probability
+from src.artifacts import (
+    load_metrics,
+    load_pipeline,
+    load_reference_profiles,
+    predict_default_probability,
+)
 from src.data_prep import clean_data, load_raw_data, split_features_target
 from src.features import (
     RAW_MODEL_COLUMNS,
@@ -298,6 +303,47 @@ def test_threshold_report_on_a_tiny_example():
 
     curve = precision_recall_points(y, proba)
     assert len(curve["threshold"]) == len(curve["precision"]) == len(curve["recall"])
+
+
+# --- Repository hygiene -------------------------------------------------------
+def test_reference_profiles_hold_only_what_the_portfolio_view_needs():
+    reference = pd.read_csv(config.REFERENCE_DATASET_PATH)
+    assert list(reference.columns) == list(config.REFERENCE_COLUMNS) == ["loan_percent_income"]
+
+    # Same applicants the model was built from, same loan-to-income values.
+    cleaned = clean_data(load_raw_data())
+    assert len(reference) == len(cleaned)
+    pd.testing.assert_series_equal(
+        reference["loan_percent_income"],
+        cleaned["loan_percent_income"].reset_index(drop=True),
+        check_names=False,
+    )
+    assert load_reference_profiles().columns.tolist() == ["loan_percent_income"]
+
+
+def test_write_reference_profiles_drops_pricing_and_outcome_columns(tmp_path):
+    from src.data_prep import write_reference_profiles
+
+    out = tmp_path / "profiles.csv"
+    write_reference_profiles(clean_data(load_raw_data()), path=out)
+    written = pd.read_csv(out)
+    assert list(written.columns) == ["loan_percent_income"]
+    for leaked in ("loan_grade", "loan_int_rate", "loan_status"):
+        assert leaked not in written.columns
+
+
+def test_retired_artifacts_are_gone_and_kept_out_of_git():
+    root = config.PROJECT_ROOT
+    assert not (root / "data" / "clean_credit_risk.csv").exists()
+    assert not (root / "models" / "backup_pre_setc").exists()
+
+    ignored = {
+        line.strip()
+        for line in (root / ".gitignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    # Local agent tooling links point outside the repository and must not be tracked.
+    assert {".agents/", ".claude/", "models/backup_*/", "data/clean_credit_risk.csv"} <= ignored
 
 
 # --- Library versions -------------------------------------------------------

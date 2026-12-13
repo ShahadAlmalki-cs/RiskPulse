@@ -51,6 +51,6 @@ def split_features_target(
     return features, target
 
 
-def write_reference_profiles(df: pd.DataFrame) -> None:
-    """Persist the deduplicated raw frame for the app's portfolio view."""
-    df.to_csv(config.REFERENCE_DATASET_PATH, index=False)
+def write_reference_profiles(df: pd.DataFrame, path=config.REFERENCE_DATASET_PATH) -> None:
+    """Persist the columns the app's portfolio view needs, nothing else."""
+    df[list(config.REFERENCE_COLUMNS)].to_csv(path, index=False)

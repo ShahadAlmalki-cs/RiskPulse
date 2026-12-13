@@ -59,12 +59,10 @@ RiskPulse/
 │   ├── feature_schema.json     # Feature names, categories, and preprocessing contract
 │   ├── metrics.json            # Verified hold-out test set evaluation report
 │   ├── precision_recall_curve.png  # Precision-recall curve with the swept thresholds marked
-│   ├── tuning_results.json     # All tuned configurations and the chosen one
-│   └── backup_pre_setc/        # Reference model artifacts from earlier iterations
+│   └── tuning_results.json     # All tuned configurations and the chosen one
 ├── data/
 │   ├── credit_risk_dataset.csv # Raw credit risk dataset
-│   ├── reference_profiles.csv  # Deduplicated historical dataset for portfolio benchmarking
-│   └── clean_credit_risk.csv   # Cleaned dataset copy
+│   └── reference_profiles.csv  # Loan-to-income of 32,409 historical applicants (one column) for the portfolio view
 ├── notebooks/
 │   ├── inspect_data.py         # Summary profiling script for the raw dataset
 │   └── clean_data.py           # Rebuilds reference profiles from raw data

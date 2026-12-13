@@ -1,7 +1,8 @@
 """Build ``data/reference_profiles.csv`` from the raw dataset.
 
-The app's portfolio view needs a deduplicated historical profile of
-loan-to-income values. Run from the project root:
+The app's portfolio view needs the loan-to-income values of the deduplicated
+historical applicants (a single ``loan_percent_income`` column, no pricing
+columns and no outcome). Run from the project root:
 
     python notebooks/clean_data.py
 """
@@ -13,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src import config  # noqa: E402
-from src.data_prep import clean_data, load_raw_data  # noqa: E402
+from src.data_prep import clean_data, load_raw_data, write_reference_profiles  # noqa: E402
 
 
 def main() -> None:
@@ -21,7 +22,7 @@ def main() -> None:
     initial_rows = len(raw)
 
     clean_df = clean_data(raw)
-    clean_df.to_csv(config.REFERENCE_DATASET_PATH, index=False)
+    write_reference_profiles(clean_df)
 
     print(f"Rows before cleaning: {initial_rows}")
     print(f"Rows after cleaning: {len(clean_df)}")

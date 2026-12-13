@@ -41,6 +41,14 @@ desktop.ini
 # Uncomment the next line if you prefer to ship only code:
 # models/*.pkl
 
+# --- Local AI-agent tooling (links that point outside the repository) ---
+.agents/
+.claude/
+
+# --- Retired artifacts that must not come back ---
+models/backup_*/
+data/clean_credit_risk.csv
+
 # --- Logs and test output ---
 *.log
 *.mjs
