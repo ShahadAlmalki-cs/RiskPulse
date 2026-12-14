@@ -53,5 +53,9 @@ data/clean_credit_risk.csv
 *.log
 *.mjs
 _*.png
-_*.py
 _*.mjs
+
+# --- Throw-away probe scripts ---
+# Narrow on purpose: a broad "_*.py" pattern would also match __init__.py.
+_probe_*.py
+probe_*.py
