@@ -48,6 +48,7 @@ from src.artifacts import (
 )
 from src.features import (
     inputs_fingerprint,
+    training_range_warnings,
     validate_inputs,
     with_policy_fields,
 )
@@ -1959,6 +1960,16 @@ if stale:
         "describe the **previous** inputs — press **Run assessment** to refresh.",
         title="Outdated assessment",
         icon=":material/history:",
+    )
+
+# The submitted inputs are valid but may lie beyond the data the model learned from.
+range_warnings = training_range_warnings(submitted_values)
+if range_warnings:
+    st.warning(
+        "The model probability below is an extrapolation and should be treated with "
+        "caution.\n\n" + "\n".join(f"- {message}" for message in range_warnings),
+        title="Outside the model's training range",
+        icon=":material/info:",
     )
 
 st.space("small")

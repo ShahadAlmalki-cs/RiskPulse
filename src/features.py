@@ -147,6 +147,48 @@ def assert_schema_compatible(frame: pd.DataFrame, schema: dict) -> None:
         )
 
 
+# Numeric model features that can fall outside the training data, with the label and
+# number format used in the warning text (no "$" sign: Streamlit would read two of
+# them as a LaTeX formula).
+_RANGE_FIELDS = {
+    "person_age": ("Age", "{:g}"),
+    "person_income": ("Annual income", "{:,.0f}"),
+    "person_emp_length": ("Employment length (years)", "{:g}"),
+    "loan_amnt": ("Loan amount", "{:,.0f}"),
+    "loan_percent_income": ("Loan-to-income", "{:.1%}"),
+    "cb_person_cred_hist_length": ("Credit history length (years)", "{:g}"),
+}
+
+
+def training_range_warnings(
+    values: Mapping[str, object], schema: dict | None = None
+) -> list[str]:
+    """Messages for numeric inputs outside the range the model was trained on.
+
+    The inputs are valid (``validate_inputs`` accepts them), but a forest cannot
+    learn beyond its training data, so its probability there is an extrapolation.
+    Returns an empty list when every value is inside the range, or when the schema
+    was written before ``numeric_ranges`` was recorded. Call it after
+    ``validate_inputs``.
+    """
+    schema = schema if schema is not None else load_schema()
+    ranges = schema.get("numeric_ranges") or {}
+    prepared = with_policy_fields(values)
+    messages: list[str] = []
+    for field, (label, number_format) in _RANGE_FIELDS.items():
+        bounds = ranges.get(field)
+        if not bounds:
+            continue
+        value = float(prepared[field])
+        if bounds["min"] <= value <= bounds["max"]:
+            continue
+        messages.append(
+            f"{label}: {number_format.format(value)} is outside the training range "
+            f"({number_format.format(bounds['min'])} to {number_format.format(bounds['max'])})."
+        )
+    return messages
+
+
 def inputs_fingerprint(values: Mapping[str, object]) -> str:
     """Stable deterministic fingerprint of applicant inputs for stale detection."""
     import hashlib

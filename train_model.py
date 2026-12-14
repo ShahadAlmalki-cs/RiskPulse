@@ -284,6 +284,12 @@ def main() -> None:
         "feature_set": "C (pre-pricing, pre-approval)",
         "raw_input_columns": list(X.columns),
         "numeric": list(config.MODEL_NUMERIC_FEATURES),
+        # Range of every numeric feature in the training split. The app warns when
+        # an application falls outside it, because the forest only extrapolates there.
+        "numeric_ranges": {
+            column: {"min": float(X_train[column].min()), "max": float(X_train[column].max())}
+            for column in config.MODEL_NUMERIC_FEATURES
+        },
         "categorical": {
             "person_home_ownership": list(config.HOME_OWNERSHIP_OPTIONS),
             "loan_intent": list(config.LOAN_INTENT_OPTIONS),

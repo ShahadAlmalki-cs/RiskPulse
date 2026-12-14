@@ -19,6 +19,32 @@
     "loan_percent_income",
     "cb_person_cred_hist_length"
   ],
+  "numeric_ranges": {
+    "person_age": {
+      "min": 20.0,
+      "max": 94.0
+    },
+    "person_income": {
+      "min": 4080.0,
+      "max": 2039784.0
+    },
+    "person_emp_length": {
+      "min": 0.0,
+      "max": 38.0
+    },
+    "loan_amnt": {
+      "min": 500.0,
+      "max": 35000.0
+    },
+    "loan_percent_income": {
+      "min": 0.002109704641350211,
+      "max": 0.83
+    },
+    "cb_person_cred_hist_length": {
+      "min": 2.0,
+      "max": 30.0
+    }
+  },
   "categorical": {
     "person_home_ownership": [
       "RENT",
