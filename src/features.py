@@ -9,6 +9,7 @@ validates and assembles the raw frame.
 from __future__ import annotations
 
 import math
+import re
 from typing import Mapping
 
 import pandas as pd
@@ -35,6 +36,45 @@ INPUT_LABELS = {
     "loan_amnt": "Loan amount",
     "loan_intent": "Loan purpose",
 }
+
+
+# Unicode digit variants (Arabic-Indic and Persian) -> ASCII digits.
+_DIGIT_MAP = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹",
+    "01234567890123456789",
+)
+# A comma is accepted only as a thousands separator: 12,000 or 1,250,000.50.
+_COMMA_GROUPED = re.compile(r"[+-]?\d{1,3}(,\d{3})+(\.\d+)?")
+# "60.000" reads as sixty to a Python parser but as sixty thousand to many readers.
+_DOT_GROUPED = re.compile(r"[+-]?[1-9]\d{0,2}\.\d{3}")
+_FORMAT_HINT = "Write it as 12000 or 12,000, with a dot for decimals (e.g. 5.5)."
+
+
+def parse_number(raw_text: str, label: str) -> float:
+    """Parse a free-text numeric field into a finite float.
+
+    Accepts "12000", "12,000", "12 000", "12000.5" and Arabic-Indic digits (e.g.
+    ١٢٠٠٠). A comma is only valid as a thousands separator, and a lone group such
+    as "60.000" is refused as ambiguous: guessing would silently change the value
+    by a factor of a thousand (or turn 5,5 into 55). Raises ``ValueError`` with a
+    message that can be shown to the user.
+    """
+    cleaned = raw_text.translate(_DIGIT_MAP).strip()
+    cleaned = re.sub(r"[ \u00a0\u202f]", "", cleaned)  # spaces, incl. non-breaking
+    cleaned = cleaned.replace("٫", ".").replace("٬", ",")  # Arabic decimal / thousands
+    if "," in cleaned:
+        if not _COMMA_GROUPED.fullmatch(cleaned):
+            raise ValueError(f"{label} has an unclear comma. {_FORMAT_HINT}")
+        cleaned = cleaned.replace(",", "")
+    elif _DOT_GROUPED.fullmatch(cleaned):
+        raise ValueError(f"{label} is ambiguous: a dot is read as a decimal point. {_FORMAT_HINT}")
+    try:
+        number = float(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a valid number (e.g. 60000).") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{label} must be a finite number.")
+    return number
 
 
 def _as_finite_float(value: object, field: str) -> float:

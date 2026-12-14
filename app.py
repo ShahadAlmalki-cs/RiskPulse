@@ -48,6 +48,7 @@ from src.artifacts import (
 )
 from src.features import (
     inputs_fingerprint,
+    parse_number,
     training_range_warnings,
     validate_inputs,
     with_policy_fields,
@@ -1012,7 +1013,7 @@ def _numeric_field(raw_text: str, label: str) -> tuple[float | None, str | None]
     and never surfaces a traceback to the user.
     """
     try:
-        return _parse_number(raw_text, label), None
+        return parse_number(raw_text, label), None
     except ValueError as exc:
         return None, str(exc)
 
@@ -1024,34 +1025,6 @@ def _income_error(income: float | None, parse_error: str | None) -> str | None:
     if income is None or income <= 0:
         return "Annual income must be greater than 0."
     return None
-
-
-# Digit translation: any Unicode digit variant -> ASCII (English) digits.
-_DIGIT_MAP = str.maketrans(
-    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹",
-    "01234567890123456789",
-)
-
-
-def _parse_number(raw_text: str, label: str) -> float:
-    """Parse a free-text numeric field.
-
-    Accepts "12,000", "12 000", "12000.5" as well as Arabic-Indic digits (e.g. ١٢٠٠٠);
-    the value is always normalised to a plain float so the model sees identical
-    numbers no matter how the user's keyboard or OS locale renders them.
-    Raises ``ValueError`` with a friendly message on unparseable input.
-    """
-    cleaned = raw_text.translate(_DIGIT_MAP).strip().replace(",", "").replace(" ", "")
-    cleaned = cleaned.replace("٫", ".").replace("٬", "")  # Arabic decimal / thousands marks
-    try:
-        number = float(cleaned)
-    except ValueError as exc:
-        raise ValueError(
-            f"{label} must be a valid number (e.g. 60000)."
-        ) from exc
-    if not math.isfinite(number):
-        raise ValueError(f"{label} must be a finite number.")
-    return number
 
 
 # ---------------------------------------------------------------------------
