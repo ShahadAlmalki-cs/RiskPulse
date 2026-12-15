@@ -1063,7 +1063,11 @@ def _field_note(message: str) -> None:
 # Sidebar
 # ---------------------------------------------------------------------------
 def render_sidebar() -> tuple[dict[str, object], str, str | None]:
-    """Collect applicant inputs in a grouped sidebar form."""
+    """Collect applicant inputs in a grouped sidebar form.
+
+    Returns the raw inputs, the customer label and the first message already shown
+    under a field (``None`` when no field shows one).
+    """
     with st.sidebar:
         st.markdown(
             f'{LOGO_SVG_SIDEBAR}'
@@ -1182,8 +1186,24 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
                 unsafe_allow_html=True,
             )
 
+        # The first message already shown under a field, so the page-level notice
+        # does not repeat it.
+        inline_error = next(
+            (
+                message
+                for message in (
+                    person_age_error,
+                    person_income_error,
+                    person_emp_length_error,
+                    cb_person_cred_hist_error,
+                    loan_amnt_error,
+                )
+                if message
+            ),
+            None,
+        )
         returned_label = (customer_name or "Applicant").strip()
-        return values, returned_label, person_income_error
+        return values, returned_label, inline_error
 
 
 # ---------------------------------------------------------------------------
@@ -1578,7 +1598,7 @@ def render_history() -> None:
                 "Customer": st.column_config.TextColumn("Customer", width="medium"),
                 "Time": st.column_config.TextColumn("Time", width="small"),
                 "Loan amount": st.column_config.NumberColumn(
-                    "Loan amount", format="$%,.0f", width="small"
+                    "Loan amount (USD)", format="localized", width="small"
                 ),
                 "LTI": st.column_config.NumberColumn("LTI", format="percent", width="small"),
                 # Wide enough for the progress bar plus its percentage label.
@@ -1885,16 +1905,18 @@ except ArtifactVersionError as exc:
     st.stop()
 
 metrics = get_metrics()
-values, customer_label, income_error = render_sidebar()
+values, customer_label, inline_error = render_sidebar()
 
-# Check the inputs *before* the model or any division runs. An unusable income
-# is already reported inline under its field, so it gets no second copy here.
+# Check the inputs *before* the model or any division runs. A field that already
+# shows its own message under it (unreadable text, an unusable income) gets no
+# second copy here; range errors only have this notice, which appears once the
+# inline messages are fixed.
 input_error: str | None = None
 try:
     validate_inputs(values)
 except ValueError as exc:
     input_error = str(exc)
-    if income_error is None:
+    if inline_error is None:
         st.error(str(exc), title="Check the inputs", icon=":material/error:")
 
 model_meta = "RandomForest · application-time features"
@@ -1919,8 +1941,8 @@ if st.button(
     record_assessment(customer_label, values, current)
 
 if input_error is not None:
-    # Field-level messages (income) are inline; other inputs fall back to the
-    # page-level notice rendered above. No results are shown either way.
+    # Field-level messages are inline; range errors fall back to the page-level
+    # notice rendered above. No results are shown either way.
     st.space("small")
     render_history()
     st.stop()
