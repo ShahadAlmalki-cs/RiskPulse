@@ -184,37 +184,40 @@ ASSESSMENT_SESSION_KEY = "assessment"
 INPUTS_SESSION_KEY = "assessment_inputs"
 SUBMISSION_SESSION_KEY = "assessment_submission"
 
-# Card styling. Colors come from CSS variables that Streamlit exposes for the
-# active theme, so the same rules work in light and dark mode without a second
+# Card styling. Colors come from --rp-* CSS variables: :root holds the light
+# defaults, THEME_TOKEN_BRIDGE (below) republishes what the active Streamlit
+# theme resolved, and the dark outcome colours are added from Python
+# (card_css), so the same rules work in light and dark mode without a second
 # stylesheet. Text colors are always paired with their own surface color.
 CARD_CSS = """
 <style>
     /* ---- Design tokens ---------------------------------------------------
        Every value is derived from the logo: navy ink, white, periwinkle
-       "pulse" and the coral end-point dot. Surfaces, text and borders are read
-       from the active Streamlit theme at runtime rather than hard-coded, so the
-       custom cards follow light and dark mode without a second stylesheet.
-       The hex fallbacks are the light values: they are only used if a token is
-       ever missing. Accents come from the palette both themes share. */
+       "pulse" and the coral end-point dot. The values below are the light
+       theme. Streamlit publishes no --st-* variables, so THEME_TOKEN_BRIDGE
+       overwrites surface, canvas, text, muted, border, primary, ink and
+       on-primary with what the active theme resolved (dark included), and every
+       other token derives from those. Accents come from the palette both
+       themes share. */
     :root {
-        --rp-surface: var(--st-secondary-background-color, #FFFFFF);
-        --rp-canvas: var(--st-background-color, #F2F5FD);
-        --rp-text: var(--st-text-color, #0B1528);
-        --rp-muted: var(--st-gray-text-color, #5F6B85);
-        --rp-border: var(--st-border-color, #DDE4F4);
-        --rp-primary: var(--st-primary-color, #3E6FD6);
+        --rp-surface: #FFFFFF;
+        --rp-canvas: #F2F5FD;
+        --rp-text: #0B1528;
+        --rp-muted: #5F6B85;
+        --rp-border: #DDE4F4;
+        --rp-primary: #3E6FD6;
 
         --rp-pulse: #7FA3EE;
-        --rp-pulse-strong: var(--st-primary-color, #3E6FD6);
+        --rp-pulse-strong: var(--rp-primary);
         --rp-coral: #F6866E;
         --rp-ink: #0B1528;
         --rp-on-primary: #FFFFFF;
 
         /* Nested fills are tinted from the real surface, never a fixed light
            blue: --rp-canvas is the page background the theme bridge reads. */
-        --rp-soft: color-mix(in srgb, var(--st-text-color, #0B1528) 7%, var(--rp-canvas, #F2F5FD));
-        --rp-soft-strong: color-mix(in srgb, var(--st-text-color, #0B1528) 12%, var(--rp-canvas, #F2F5FD));
-        --rp-input: color-mix(in srgb, var(--st-text-color, #0B1528) 3%, var(--rp-canvas, #F2F5FD));
+        --rp-soft: color-mix(in srgb, var(--rp-text) 7%, var(--rp-canvas));
+        --rp-soft-strong: color-mix(in srgb, var(--rp-text) 12%, var(--rp-canvas));
+        --rp-input: color-mix(in srgb, var(--rp-text) 3%, var(--rp-canvas));
         --rp-shadow: 0 1px 2px rgba(11, 21, 40, 0.05), 0 6px 20px rgba(11, 21, 40, 0.04);
         --rp-radius: 16px;
 
@@ -226,17 +229,9 @@ CARD_CSS = """
         --rp-warn-soft: rgba(154, 106, 0, 0.12);
         --rp-bad: #A8371F;
         --rp-bad-soft: rgba(194, 65, 47, 0.10);
+        --rp-error: #C2412F;
     }
-    /* Dark outcome colours for the gauge, ladder bands and decision panel.
-       Scoped to a dark colour-scheme preference so light mode is untouched;
-       the per-assessment colours render inline from ``level_style``. */
-    @media (prefers-color-scheme: dark) {
-        :root {
-            --rp-ok: #5BD0A2;
-            --rp-warn: #E8B75A;
-            --rp-bad: #F6866E;
-        }
-    }
+    /*@dark-tokens@*/
 
     /* ---- Type ------------------------------------------------------------ */
     .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
@@ -454,8 +449,7 @@ CARD_CSS = """
         font-size: 12.5px;
         line-height: 1.4;
         font-weight: 600;
-        /* Streamlit's theme-aware error colour: readable in light and dark. */
-        color: var(--st-red-text-color, #C2412F);
+        color: var(--rp-error);
     }
     .rp-field-error-dot {
         flex: 0 0 auto;
@@ -856,13 +850,11 @@ CARD_CSS = """
         color: inherit;
         text-decoration: none;
     }
-    @media (prefers-color-scheme: dark) {
-        a:has(> svg.rp-logo):focus-visible,
-        .rp-footer a:focus-visible {
-            outline: 2px solid #9DBBF2;
-            outline-offset: 3px;
-            border-radius: 6px;
-        }
+    a:has(> svg.rp-logo):focus-visible,
+    .rp-footer a:focus-visible {
+        outline: 2px solid var(--rp-primary);
+        outline-offset: 3px;
+        border-radius: 6px;
     }
     .rp-footer-text {
         font-size: 12px;
@@ -898,6 +890,28 @@ CARD_CSS = """
     }
 </style>
 """
+
+# Dark values for the outcome colours (gauge, ladder bands, decision panel) and the
+# field-error text; they mirror greenColor, yellowColor and redColor of
+# [theme.dark] in .streamlit/config.toml. They are added from Python because the
+# active theme is already known here (st.context.theme): a prefers-color-scheme
+# media query would follow the operating system and disagree with a theme chosen
+# in Streamlit's settings menu. The per-assessment colours render inline from
+# ``level_style``.
+DARK_TOKENS_CSS = """
+    :root {
+        --rp-ok: #5BD0A2;
+        --rp-warn: #E8B75A;
+        --rp-bad: #F6866E;
+        --rp-error: #F6866E;
+    }
+"""
+
+
+def card_css(dark: bool) -> str:
+    """The card stylesheet for the active theme."""
+    return CARD_CSS.replace("/*@dark-tokens@*/", DARK_TOKENS_CSS if dark else "")
+
 
 
 # ---------------------------------------------------------------------------
@@ -1738,9 +1752,10 @@ def render_footer() -> None:
 # The cards and panels below draw with --rp-* tokens. Streamlit expresses the
 # active theme as emotion class names (there are no --st-* variables and
 # st.context.theme carries only "light"/"dark"), so this script republishes
-# the two facts the page resolved for itself: the page and card backgrounds.
-# Everything else derives from them in CARD_CSS, so light mode keeps its own
-# values and dark mode gets the dark ones. Runs only with
+# what the page resolved for itself (backgrounds, text, primary, secondary text)
+# plus the border colour of the matching palette. Everything else derives from
+# them in CARD_CSS, so light mode keeps its own values and dark mode gets the
+# dark ones. Runs only with
 # unsafe_allow_javascript because it reads computed styles (no arguments).
 THEME_TOKEN_BRIDGE = """
 <script>
@@ -1775,12 +1790,14 @@ window.__rpThemeBridge = true;
             ink: { r: 11, g: 21, b: 40, a: 1 },
             card: { r: 255, g: 255, b: 255, a: 1 },
             muted: { r: 95, g: 107, b: 133, a: 1 },
+            border: { r: 221, g: 228, b: 244, a: 1 },
         },
         dark: {
             primary: { r: 143, g: 176, b: 240, a: 1 },
             ink: { r: 228, g: 234, b: 245, a: 1 },
             card: { r: 24, g: 35, b: 58, a: 1 },
             muted: { r: 168, g: 180, b: 201, a: 1 },
+            border: { r: 42, g: 58, b: 88, a: 1 },
             onPrimary: { r: 11, g: 21, b: 40, a: 1 },   // ink on periwinkle
         },
     };
@@ -1826,6 +1843,7 @@ window.__rpThemeBridge = true;
         }
         set('--rp-surface', card);
         set('--rp-canvas', page);
+        set('--rp-border', ramp.border);
         set('--rp-primary', primary);
         set('--rp-ink', ramp.ink);   // blend-card top edge in dark mode
         set('--rp-on-primary', ramp.onPrimary);
@@ -1847,7 +1865,7 @@ window.__rpThemeBridge = true;
 # ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
-st.markdown(CARD_CSS, unsafe_allow_html=True)
+st.markdown(card_css(is_dark_theme()), unsafe_allow_html=True)
 st.html(THEME_TOKEN_BRIDGE, unsafe_allow_javascript=True)
 
 try:
