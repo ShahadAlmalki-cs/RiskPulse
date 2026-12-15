@@ -189,20 +189,20 @@ _DECISION_ADVICE = {
     "Medium": [
         "Route the file to a credit analyst before any commitment is made.",
         "Request proof of income (payslips or bank statements) for the last 3 months.",
-        "Consider a smaller loan amount or a shorter tenor to lower the LTI ratio.",
+        "Consider a smaller loan amount to lower the loan-to-income (LTI) ratio.",
         "A guarantor or a higher first instalment can offset the risk.",
     ],
     "High": [
         "Decline the request as submitted, or offer a reduced alternative.",
-        "Reduce exposure: a smaller amount over a shorter tenor.",
+        "Reduce exposure: a smaller loan amount lowers the loan-to-income (LTI) ratio.",
         "Require full documentation and a co-signer before reconsidering.",
         "If BNPL is the use case, limit the applicant to low-value instalments.",
     ],
 }
 
 _DRIVER_ADVICE = {
-    "LTI": "The loan is large relative to income; a smaller amount or a longer "
-    "tenor reduces this signal.",
+    "LTI": "The loan is large relative to income; a smaller loan amount, or "
+    "documented higher income, lowers this signal.",
     "History": "A recorded prior default contributes to the score; settlement "
     "history and a co-signer are the available mitigants.",
     "Model": "The application profile resembles historical defaults; review "

@@ -359,13 +359,9 @@ CARD_CSS = """
         max-width: 100%;
         height: 30px;
     }
-    /* On the light theme the lockup is the reversed (white-ink) file, so its
-       "Risk" wordmark is white on a white sidebar and disappears. Invert and
-       rotate the hue back so white ink -> navy while the brand periwinkle and
-       coral keep their own hues; dark mode is untouched. */
-    @media (prefers-color-scheme: light) {
-        .rp-logo { filter: invert(1) hue-rotate(180deg); }
-    }
+    /* The lockup is re-inked in Python for the active Streamlit theme
+       (LOGO_SVG_SIDEBAR), so no CSS filter is applied here: a filter on top
+       would invert the already re-inked "Risk" wordmark back to near-white. */
     .rp-brand-sub {
         margin: 12px 0 2px 0;
         font-size: 11.5px;
@@ -854,9 +850,6 @@ CARD_CSS = """
         border-top: 1px solid var(--rp-border);
     }
     .rp-footer .rp-logo { height: 22px; opacity: 0.85; }
-    /* In the footer the mark already sits on ink-tinted SVG text for light
-       mode, so it is not inverted again. */
-    .rp-footer .rp-logo { filter: none; }
     /* The lockup is a markdown image, so it is an <a>: keep the link colour
        from tinting it. */
     a:has(> svg.rp-logo) {
