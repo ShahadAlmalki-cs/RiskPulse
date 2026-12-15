@@ -176,8 +176,11 @@ def level_style(level: str, dark: bool) -> dict:
         "text": light["dark_text"],
     }
 
-# ECharts bar colors matched to the brand palette.
-SIGNAL_COLORS = ["#335393", "#7FB0F5", "#0B1528"]
+# Bar colour of the contribution chart: the theme's primary colour (primaryColor
+# in .streamlit/config.toml). One bar series is painted with a single palette
+# colour, so a longer list never showed its other entries, and the old navy-blue
+# was hard to see on the dark cards.
+CHART_BAR_COLOR = {"light": "#3E6FD6", "dark": "#8FB0F0"}
 
 HISTORY_SESSION_KEY = "assessment_history"
 ASSESSMENT_SESSION_KEY = "assessment"
@@ -1386,7 +1389,7 @@ def render_contribution_chart(assessment: RiskAssessment) -> None:
                 "xAxis": {"type": "value", "max": axis_max, "axisLabel": {"formatter": "{value}%"}},
                 "yAxis": {"type": "category"},
                 "tooltip": {"trigger": "axis"},
-                "color": SIGNAL_COLORS,
+                "color": [CHART_BAR_COLOR["dark" if is_dark_theme() else "light"]],
                 "series": [
                     {
                         "type": "bar",
