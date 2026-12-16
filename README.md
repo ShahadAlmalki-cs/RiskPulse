@@ -15,7 +15,8 @@ The application combines a supervised machine learning model (Random Forest) tra
 - **Auditable Policy Overlay:** A transparent, deterministic score: the model's clipped probability plus two small, capped policy premiums (a high loan-to-income ratio and a recorded prior default).
 - **Transparent Decisioning:** Deterministic mapping to Approve (< 15%), Manual Review (15%–35%), or Decline (> 35%), accompanied by risk driver identification and actionable next steps.
 - **Empirical Model Evaluation:** Evaluated on a hold-out test set (6,482 applicants) across class-imbalance metrics: PR-AUC, default recall, ROC AUC, and Brier score.
-- **Dual-Theme Dashboard:** High-contrast Streamlit interface supporting light and dark modes with WCAG AA-compliant contrast ratios.
+- **Careful Input Handling:** Numeric fields are text inputs that accept `12000`, `12,000`, `12 000` and Arabic-Indic digits, and refuse ambiguous forms such as `5,5` or `60.000` instead of guessing. Values the model never saw during training (for example a loan far above the dataset's maximum) are accepted but flagged with a warning, because the model can only extrapolate there.
+- **Dual-Theme Dashboard:** Streamlit interface supporting light and dark modes. An automated test checks the palette against WCAG AA (4.5:1 for text); the one known exception is the light theme's primary accent on the page background (4.33:1).
 
 ---
 
@@ -27,8 +28,8 @@ The application combines a supervised machine learning model (Random Forest) tra
 | **Machine Learning** | scikit-learn (RandomForestClassifier, Pipeline, ColumnTransformer) |
 | **Data Processing** | pandas, NumPy |
 | **Artifact Persistence** | joblib, JSON |
-| **User Interface** | Streamlit, Apache ECharts (streamlit-echarts) |
-| **Testing & QA** | pytest, Playwright / Patchright (headless browser QA) |
+| **User Interface** | Streamlit (including its native Apache ECharts chart) |
+| **Testing & QA** | pytest, Streamlit `AppTest` (UI state and input-flow tests) |
 
 ---
 
@@ -45,18 +46,23 @@ RiskPulse/
 ├── requirements.txt            # Runtime dependencies
 ├── requirements-dev.txt        # Development and testing dependencies
 ├── .gitignore                  # Git ignore rules for Python, logs, and artifacts
+├── .gitattributes              # Line endings: LF for every text file
+├── .editorconfig               # Editor settings: UTF-8 and LF
+├── riskpulse-logo-horizontal-reversed.svg  # Brand logo used by the app
+├── .devcontainer/
+│   └── devcontainer.json       # Dev container / Codespaces setup that installs the requirements and starts the app
 ├── .streamlit/
 │   └── config.toml             # Theme configuration (light & dark palettes)
 ├── src/
 │   ├── __init__.py
 │   ├── config.py               # Paths, feature schemas, blend weights, thresholds
-│   ├── features.py             # Input validation and raw model frame assembly
+│   ├── features.py             # Input parsing and validation, training-range warnings, model frame assembly
 │   ├── risk.py                 # Risk calculations, signal blending, and decision rules
 │   ├── data_prep.py            # Row-level cleaning, deduplication, and LTI recomputation
 │   └── artifacts.py            # Loaders for pipeline, schema, metrics, and profiles
 ├── models/
 │   ├── risk_pipeline.pkl       # Fitted Pipeline (imputer + one-hot encoder + RandomForest)
-│   ├── feature_schema.json     # Feature names, categories, and preprocessing contract
+│   ├── feature_schema.json     # Feature names, categories, training ranges, and preprocessing contract
 │   ├── metrics.json            # Verified hold-out test set evaluation report
 │   ├── precision_recall_curve.png  # Precision-recall curve with the swept thresholds marked
 │   └── tuning_results.json     # All tuned configurations and the chosen one
@@ -67,10 +73,17 @@ RiskPulse/
 │   ├── inspect_data.py         # Summary profiling script for the raw dataset
 │   └── clean_data.py           # Rebuilds reference profiles from raw data
 └── tests/
+    ├── test_advice_wording.py  # Advice text only names levers the assessment really uses
     ├── test_backtest.py        # Backtest helpers on small synthetic data
+    ├── test_chart_colors.py    # Contribution-chart bar colour per theme
+    ├── test_input_messages.py  # Each input problem is reported once (inline or page-level)
+    ├── test_logo_theme.py      # The logo is re-inked per theme, not recoloured by CSS
     ├── test_model_validity.py  # Pipeline integrity, schema compatibility, boundary tests
+    ├── test_number_parsing.py  # Accepted and refused numeric text formats
     ├── test_stale_flow.py      # Input validation, UI state flow, and zero-income guards
-    └── test_theme_contrast.py  # WCAG AA contrast regression suite for light and dark modes
+    ├── test_theme_contrast.py  # WCAG AA contrast regression suite for light and dark modes
+    ├── test_theme_tokens.py    # Theme colours follow the Streamlit theme, not the OS preference
+    └── test_training_range.py  # Training-range warnings for out-of-distribution inputs
 ```
 
 ---
@@ -104,7 +117,22 @@ The model is trained on a public personal-loan credit risk dataset containing ap
 | `cb_person_default_on_file` | Categorical | Bureau record of historical default: `Y` / `N` |
 | `cb_person_cred_hist_length` | Numeric | Length of credit history in years |
 
-**Target Variable:** `loan_status` (Binary: `0` = non-default / repaid, `1` = default). Base default rate is 21.87%.
+**Target Variable:** `loan_status` (Binary: `0` = non-default / repaid, `1` = default). Base default rate is 21.87% (cleaned dataset, 32,409 applicants).
+
+### Training Ranges and Input Warnings
+
+The app accepts any value that passes validation (for example, ages 18–100), but a Random Forest cannot learn beyond the data it saw. The range of every numeric feature in the training split is recorded in `models/feature_schema.json` (`numeric_ranges`), and the dashboard shows a warning, without blocking the assessment, when an application falls outside it:
+
+| Feature | Training range |
+| --- | --- |
+| `person_age` | 20 – 94 |
+| `person_income` | 4,080 – 2,039,784 |
+| `person_emp_length` | 0 – 38 |
+| `loan_amnt` | 500 – 35,000 |
+| `loan_percent_income` | 0.2% – 83% |
+| `cb_person_cred_hist_length` | 2 – 30 |
+
+Inside these ranges the probability is an interpolation of historical behaviour; outside them it is an extrapolation and should be treated with caution.
 
 ### Explicitly Excluded Features
 
@@ -224,7 +252,7 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 | --- | --- | --- | --- |
 | `< 15.0%` | **Low** | **Approve** | Eligible for automated standard approval. |
 | `15.0% – 35.0%` | **Medium** | **Manual Review** | Route to credit analyst; verify income and bank statements. |
-| `> 35.0%` | **High** | **Decline** | Request outside policy; suggest smaller amount, shorter tenor, or guarantor. |
+| `> 35.0%` | **High** | **Decline** | Request outside policy; suggest a smaller loan amount or a guarantor. |
 
 **Policy backtest** (5-fold out-of-fold predictions; 32,409 applicants, overall default rate 21.9%):
 
@@ -260,7 +288,7 @@ Reproduce the tables with `python backtest_policy.py --cv` (out-of-fold predicti
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/<your-username>/RiskPulse.git
+git clone https://github.com/ShahadAlmalki-cs/RiskPulse.git
 cd RiskPulse
 ```
 
@@ -320,17 +348,25 @@ python train_model.py
 
 ## Running the Test Suite
 
-The test suite consists of 47 automated tests covering input validation, pipeline schema adherence, risk blend calculations, stale session detection, and UI theme contrast:
+The suite covers input parsing and validation, pipeline schema adherence, risk blend calculations, advice wording, stale session detection, and UI theme handling. Install the development dependencies first (`pip install -r requirements-dev.txt`), then run:
 
 ```bash
 python -m pytest tests -q
 ```
 
+The number of collected tests is printed at the end of the run; it is not repeated here so it cannot drift as tests are added.
+
 ### Test Scope
 
-- **`tests/test_model_validity.py` (22 tests):** Verifies feature order, exclusion of post-pricing features (`loan_grade`, `loan_int_rate`), LTI calculation, unknown-category handling, missing-value imputation, decision thresholds, and advice generation.
-- **`tests/test_stale_flow.py` (21 tests):** Verifies input validation (zero/negative income rejection, age bounds), fingerprint change detection, and UI session state management.
-- **`tests/test_theme_contrast.py` (4 tests):** Validates WCAG AA contrast compliance across all foreground/background color combinations in both light and dark mode palettes.
+- **`tests/test_model_validity.py`:** Verifies feature order, exclusion of post-pricing features (`loan_grade`, `loan_int_rate`), LTI calculation, unknown-category handling, missing-value imputation, decision thresholds, advice generation, and that the pinned library versions match the saved model.
+- **`tests/test_stale_flow.py`:** Verifies input validation (zero/negative income rejection, age bounds), fingerprint change detection, and UI session state management, by running the app with Streamlit's `AppTest`.
+- **`tests/test_input_messages.py`:** Verifies that an unreadable or ambiguous value is reported once under its field, and a range error once in the page-level notice.
+- **`tests/test_number_parsing.py`:** Verifies which numeric texts are accepted (`12,000`, `12 000`, Arabic-Indic digits) and which are refused (`5,5`, `60.000`, `nan`).
+- **`tests/test_training_range.py`:** Verifies that the schema records the training ranges and that out-of-range inputs produce a warning.
+- **`tests/test_advice_wording.py`:** Verifies that the advice text does not mention levers the assessment does not use (such as a loan tenor).
+- **`tests/test_backtest.py`:** Verifies the policy back-test helpers on small synthetic data.
+- **`tests/test_theme_contrast.py`:** Validates WCAG AA contrast across the foreground/background pairs of both palettes (the light theme's primary accent on the page background is a documented exception at 4.33:1).
+- **`tests/test_theme_tokens.py`, `tests/test_logo_theme.py`, `tests/test_chart_colors.py`:** Check that theme-dependent colours follow the Streamlit theme (not the operating-system preference), that the logo is not recoloured twice, and that chart bars use the theme's primary colour.
 
 ---
 
@@ -338,6 +374,7 @@ python -m pytest tests -q
 
 - **Dataset Origin:** The model is trained on an open-source personal loan dataset. It does not reflect BNPL micro-instalment behaviors, specific merchant risk categories, or regional economic conditions.
 - **Uncalibrated Probabilities:** Output probabilities reflect tree ensemble vote distributions and have not undergone isotonic calibration.
+- **Extrapolation Outside the Training Data:** Inputs beyond the training ranges (for example a loan above 35,000 or an age under 20) are accepted with a warning, but the model's probability there is not supported by data.
 - **Policy Premiums and Bands:** The 10-point premiums, the 30%–60% LTI ramp and the 15%/35% decision bands represent illustrative underwriting heuristics rather than mathematically loss-optimized business boundaries.
 - **Session-Only Storage:** Assessment history is stored in Streamlit session memory and resets when the browser session ends.
 

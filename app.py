@@ -1635,7 +1635,7 @@ def render_benchmark(metrics: dict) -> None:
              "78% of applicants repay, which is the majority-class baseline."),
             ("PR-AUC", f"{metrics['pr_auc']:.3f}",
              "Ranking quality under class imbalance; the primary metric "
-             "at this 21.8% default base rate."),
+             "at this 21.9% default base rate."),
             ("Brier", f"{metrics['brier']:.3f}",
              "Probability calibration. Consistent with imperfect calibration "
              "(RandomForest vote shares are not calibrated probabilities)."),
