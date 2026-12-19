@@ -20,9 +20,7 @@ purely presentation.
 
 from __future__ import annotations
 
-import hashlib
 import html
-import json
 import math
 import re
 import sys
@@ -938,7 +936,7 @@ def get_reference_profiles() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
-def assess(pipeline, values: dict[str, object], label: str = "Applicant") -> RiskAssessment:
+def assess(pipeline, values: dict[str, object]) -> RiskAssessment:
     """Score one applicant and package every signal the dashboard needs."""
     raw_probability = predict_default_probability(pipeline, values)
     model_probability = correct_model_probability(raw_probability)
@@ -1631,8 +1629,9 @@ def render_benchmark(metrics: dict) -> None:
         stat_columns = st.columns(4, gap="small")
         stats = [
             ("Accuracy", f"{metrics['accuracy']:.1%}",
-             "Share of correct classifications. Not sufficient on its own: "
-             "78% of applicants repay, which is the majority-class baseline."),
+             "Share of correct classifications at a 0.5 cut-off. Not sufficient "
+             "on its own: 78% of applicants repay, which is the majority-class "
+             "baseline."),
             ("PR-AUC", f"{metrics['pr_auc']:.3f}",
              "Ranking quality under class imbalance; the primary metric "
              "at this 21.9% default base rate."),
@@ -1640,15 +1639,18 @@ def render_benchmark(metrics: dict) -> None:
              "Probability calibration. Consistent with imperfect calibration "
              "(RandomForest vote shares are not calibrated probabilities)."),
             ("Default Recall", f"{metrics['default_recall']:.1%}",
-             "Share of actual defaults the model flags. The most important "
-             "metric for a risk screener."),
+             "Share of actual defaults flagged at the conventional 0.5 cut-off. "
+             "Important for a risk screener, but the app's decision bands use "
+             "lower cut-offs (15% and 35%), so this understates what the policy "
+             "catches."),
         ]
         for column, (label, value, tip) in zip(stat_columns, stats):
             with column:
                 st.metric(label, value, border=True, help=tip)
         st.caption(
             f"ROC AUC {metrics['roc_auc']:.3f} · precision "
-            f"{metrics['precision']:.1%} · F1 {metrics['f1']:.1%} · "
+            f"{metrics['precision']:.1%} · F1 {metrics['f1']:.1%} "
+            f"(precision and F1 at the 0.5 cut-off) · "
             f"trained on {metrics['n_train']:,} applicants"
         )
 
@@ -1931,7 +1933,7 @@ if st.button(
     width="stretch",
     disabled=input_error is not None,
 ):
-    current = assess(pipeline, values, customer_label)
+    current = assess(pipeline, values)
     st.session_state[ASSESSMENT_SESSION_KEY] = current
     st.session_state[SUBMISSION_SESSION_KEY] = {
         "label": customer_label,

@@ -88,16 +88,23 @@ def verify_library_versions(
     return notes
 
 
-def load_pipeline(path=config.PIPELINE_PATH, *, check_versions: bool = True):
+def load_pipeline(
+    path=config.PIPELINE_PATH,
+    *,
+    check_versions: bool = True,
+    schema_path=config.SCHEMA_PATH,
+):
     """Load the fitted preprocessing + classifier pipeline.
 
     Before unpickling anything, the installed scikit-learn / numpy / pandas /
     joblib versions are compared with the ones recorded in ``feature_schema.json``
-    when the model was trained (see ``verify_library_versions``).
+    when the model was trained (see ``verify_library_versions``). ``schema_path``
+    names the schema that belongs to ``path``; pass it when loading a pipeline that
+    is not the default one.
     """
     if check_versions:
         for note in verify_library_versions(
-            recorded_versions(load_schema()), installed_versions()
+            recorded_versions(load_schema(schema_path)), installed_versions()
         ):
             warnings.warn(note, RuntimeWarning, stacklevel=2)
     return joblib.load(path)

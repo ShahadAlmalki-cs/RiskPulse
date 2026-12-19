@@ -160,9 +160,6 @@ def blend_signals(
     ]
 
 
-
-
-
 def classify_risk(score: float) -> str:
     """Bucket a blended score into the policy risk levels."""
     if score < config.LOW_RISK_MAX:

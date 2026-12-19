@@ -1,12 +1,31 @@
+"""Input validation and UI-flow tests: app.py is run with Streamlit's ``AppTest``.
+
+Widgets are looked up by label, not by position, so reordering the sidebar does not
+silently point a test at the wrong control.
+"""
+
+import html as html_lib
 import sys
 from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import hashlib
-import json
+from src.artifacts import load_pipeline, predict_default_probability  # noqa: E402
+from src.features import (  # noqa: E402
+    inputs_fingerprint as _fingerprint,
+    validate_inputs,
+    with_policy_fields,
+)
+from src.risk import (  # noqa: E402
+    RiskAssessment,
+    blend_signals,
+    calculate_model_confidence,
+    correct_model_probability,
+)
 
-# Executing app.py here is safe: with no assessment in session it ends at
-# ``st.stop()`` before rendering anything.
 # Session-state keys used by app.py
 ASSESSMENT_SESSION_KEY = "assessment"
 INPUTS_SESSION_KEY = "assessment_inputs"
@@ -32,16 +51,6 @@ def test_fingerprint_is_order_insensitive():
 
 
 # --- Input validation: zero / negative income blocks assessment --------------
-import pytest
-from streamlit.testing.v1 import AppTest
-
-from src.features import (
-    inputs_fingerprint as _fingerprint,
-    validate_inputs,
-    with_policy_fields,
-)
-from src.risk import RiskAssessment
-
 APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
 
 VALID_INPUT = {
@@ -74,6 +83,18 @@ def _field(app: AppTest, label: str):
     return next(widget for widget in app.sidebar.text_input if widget.label == label)
 
 
+RUN_BUTTON_LABEL = "Run assessment"
+PRIOR_DEFAULT_LABEL = "Previous default on record"
+
+
+def _run_button(app: AppTest):
+    return next(button for button in app.button if button.label == RUN_BUTTON_LABEL)
+
+
+def _selectbox(app: AppTest, label: str):
+    return next(box for box in app.sidebar.selectbox if box.label == label)
+
+
 def _set_income(app: AppTest, income_text: str) -> None:
     _field(app, "Annual income").set_value(income_text)
 
@@ -82,7 +103,7 @@ def _assess(app: AppTest, **changes) -> AppTest:
     """Set text fields, press Run assessment, return the run app."""
     for label, value in changes.items():
         _field(app, label.replace("_", " ")).set_value(str(value))
-    app.main.button[0].click()
+    _run_button(app).click()
     return _run(app)
 
 
@@ -122,8 +143,13 @@ def test_non_positive_income_blocks_assessment(income_text):
     """Zero or negative income: inline message, no score, no model output."""
     app = _new_app()
     _run(app)
+    _run_button(app).click()
+    _run(app)
     assert app.exception == []
     valid_assessment = _assessment_state(app)
+    assert valid_assessment is not None
+    history_before = list(app.session_state[HISTORY_SESSION_KEY])
+    assert len(history_before) == 1
 
     _set_income(app, income_text)
     _run(app)
@@ -137,15 +163,15 @@ def test_non_positive_income_blocks_assessment(income_text):
         "Annual income" in caption.value for caption in app.sidebar.caption
     )
 
-    # Blocked assessment: no new result is produced, nothing is appended.
-    assert _assessment_state(app) is valid_assessment
-    assert app.session_state.get(HISTORY_SESSION_KEY, []) == []
+    # Blocked assessment: the earlier result stays untouched, nothing new is added.
+    assert _assessment_state(app) == valid_assessment
+    assert list(app.session_state[HISTORY_SESSION_KEY]) == history_before
 
     # No Model Probability / Blended Risk Score / Policy Decision / LTI rendered.
     rendered = _rendered_text(app)
     for label in ASSESSMENT_WIDGETS:
         assert label not in rendered
-    assert app.button[0].disabled is True
+    assert _run_button(app).disabled is True
 
 
 @pytest.mark.parametrize("income_text", ["0", "-1"])
@@ -162,7 +188,7 @@ def test_zero_income_leaves_no_stale_outputs():
     """After a valid run, zeroing the income must hide the previous result."""
     app = _new_app()
     _run(app)
-    app.button[0].click()
+    _run_button(app).click()
     _run(app)
     assert _assessment_state(app) is not None
     assert "Risk score breakdown" in _rendered_text(app)
@@ -181,7 +207,7 @@ def test_assessment_widgets_are_rendered_for_a_valid_assessment():
     """The negative checks above only mean something if every label really shows up."""
     app = _new_app()
     _run(app)
-    app.button[0].click()
+    _run_button(app).click()
     _run(app)
 
     assert app.exception == []
@@ -194,12 +220,12 @@ def test_positive_income_still_assesses():
     """Correct inputs keep producing identical outputs (no behaviour change)."""
     app = _new_app()
     _run(app)
-    app.button[0].click()
+    _run_button(app).click()
     _run(app)
     first = _assessment_state(app)
     assert first is not None
 
-    app.button[0].click()
+    _run_button(app).click()
     _run(app)
     second = _assessment_state(app)
 
@@ -211,15 +237,7 @@ def test_positive_income_still_assesses():
     assert "Risk score breakdown" in _rendered_text(app)
 
 
-
 # --- Redesign: decision hierarchy, all three outcomes, parity ---------------
-from src.artifacts import load_pipeline, predict_default_probability  # noqa: E402
-from src.risk import (  # noqa: E402
-    blend_signals,
-    calculate_model_confidence,
-    correct_model_probability,
-)
-
 
 def _reference(values: dict[str, object]) -> RiskAssessment:
     """The score exactly as the production code path computes it (no UI)."""
@@ -238,6 +256,8 @@ def _reference(values: dict[str, object]) -> RiskAssessment:
     )
 
 
+# The expected decisions depend on the saved model's probabilities (not only on the
+# policy rules), so after retraining re-check that each case still lands in its band.
 OUTCOME_CASES = {
     # income, loan, prior default -> expected policy decision
     "Approve": (80_000, 5_000, "N"),
@@ -254,8 +274,8 @@ def test_each_policy_outcome_renders(expected):
     _run(app)
     _field(app, "Annual income").set_value(str(income))
     _field(app, "Loan amount").set_value(str(loan))
-    app.sidebar.selectbox[1].set_value(prior)  # "Previous default on record"
-    app.main.button[0].click()
+    _selectbox(app, PRIOR_DEFAULT_LABEL).set_value(prior)
+    _run_button(app).click()
     _run(app)
 
     assert app.exception == []
@@ -283,8 +303,8 @@ def test_displayed_scores_match_model_and_policy(expected):
     _run(app)
     _field(app, "Annual income").set_value(str(income))
     _field(app, "Loan amount").set_value(str(loan))
-    app.sidebar.selectbox[1].set_value(prior)
-    app.main.button[0].click()
+    _selectbox(app, PRIOR_DEFAULT_LABEL).set_value(prior)
+    _run_button(app).click()
     _run(app)
 
     shown = _assessment_state(app)
@@ -307,7 +327,7 @@ def test_model_and_blended_scores_are_visually_distinct():
     """Model probability and blended policy score carry different labels/tags."""
     app = _new_app()
     _run(app)
-    app.main.button[0].click()
+    _run_button(app).click()
     _run(app)
 
     cards = [
@@ -328,8 +348,6 @@ HOSTILE_NAME = '<img src=x onerror="alert(1)"><b>bold</b>'
 
 def test_customer_name_html_is_escaped_not_rendered():
     """HTML typed into the name is shown as text in the hero and summary cards."""
-    import html as html_lib
-
     app = _new_app()
     _run(app)
     _assess(app, Customer_name=HOSTILE_NAME)
@@ -381,7 +399,7 @@ def test_summary_keeps_submitted_inputs_while_stale():
     assert "$10,000" in shown  # the application that produced the decision
     assert "$30,000" not in shown  # not the unsubmitted sidebar value
 
-    app.main.button[0].click()
+    _run_button(app).click()
     _run(app)
 
     assert not _stale_banner(app)
@@ -404,7 +422,7 @@ def test_changing_customer_name_marks_assessment_stale():
     assert "Sara" in _hero_name_text(app)
     assert "Noura" not in _hero_name_text(app)
 
-    app.main.button[0].click()
+    _run_button(app).click()
     _run(app)
 
     assert not _stale_banner(app)
@@ -421,14 +439,14 @@ def test_fractional_credit_history_is_blocked():
 
     assert app.exception == []
     assert any("whole number" in error.value for error in app.error)
-    assert app.button[0].disabled is True
+    assert _run_button(app).disabled is True
 
 
 def test_summary_shows_credit_history_in_whole_years():
     app = _new_app()
     _run(app)
     _field(app, "Credit history length (years)").set_value("2")
-    app.main.button[0].click()
+    _run_button(app).click()
     _run(app)
 
     assert app.exception == []

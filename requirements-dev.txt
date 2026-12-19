@@ -1,2 +1,5 @@
+# Development and test dependencies (includes the runtime ones).
+# Install with: pip install -r requirements-dev.txt
+-r requirements.txt
 pytest>=8.0
 matplotlib>=3.8   # precision-recall plot written by train_model.py (optional)
