@@ -1,5 +1,13 @@
 # RiskPulse — Pre-Pricing Credit Risk Assessment Dashboard
 
+<p align="center">
+  <a href="https://youtu.be/4xqm7oYRtus" title="Watch the RiskPulse demo on YouTube">
+    <img src="assets/riskpulse-demo-thumbnail.png" alt="Watch the RiskPulse demo video on YouTube (1 minute)" width="720">
+  </a>
+  <br>
+  <em>Watch the 1-minute demo on YouTube</em>
+</p>
+
 RiskPulse is a credit risk screening dashboard designed to evaluate loan and Buy Now, Pay Later (BNPL) applications at pre-approval time—**before an interest rate is quoted or an approval decision is finalized**.
 
 The application combines a supervised machine learning model (Random Forest) trained on application-time applicant features with an explicit, rule-based policy overlay to produce an auditable recommendation: **Approve**, **Manual Review**, or **Decline**.
@@ -48,6 +56,8 @@ RiskPulse/
 ├── .gitignore                  # Git ignore rules for Python, logs, and artifacts
 ├── .gitattributes              # Line endings: LF for every text file
 ├── .editorconfig               # Editor settings: UTF-8 and LF
+├── assets/
+│   └── riskpulse-demo-thumbnail.png  # Thumbnail linking to the demo video in the README
 ├── riskpulse-logo-horizontal-reversed.svg  # Brand logo used by the app
 ├── .devcontainer/
 │   └── devcontainer.json       # Dev container / Codespaces setup that installs the requirements and starts the app
