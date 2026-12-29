@@ -46,3 +46,9 @@ def main() -> None:
         print(
             f"{name:34}{scores['test_average_precision'].mean():8.3f}"
             f"{scores['test_roc_auc'].mean():9.3f}")
+        
+        
+        
+
+if __name__ == "__main__":
+    main()
