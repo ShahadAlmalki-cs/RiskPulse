@@ -1,4 +1,4 @@
-"""The sidebar/footer logo is re-inked per theme in Python; CSS must not recolour it again."""
+"""The sidebar/footer logo takes the theme text colour; no CSS filter may recolour it."""
 
 import re
 from pathlib import Path
@@ -15,6 +15,8 @@ def test_no_css_filter_recolours_the_logo():
     assert "invert(" not in APP_SOURCE
 
 
-def test_logo_is_re_inked_from_the_active_theme():
-    assert "LOGO_SVG_SIDEBAR = LOGO_SVG if" in APP_SOURCE
-    assert "LOGO_SVG_INK" in APP_SOURCE
+def test_logo_follows_the_theme_text_colour():
+    # currentColor is resolved by the browser, so a theme switch needs no rerun.
+    assert 'fill="currentColor"' in APP_SOURCE
+    assert 'stroke="currentColor"' in APP_SOURCE
+    assert "st.context.theme" not in APP_SOURCE.split("def _logo")[1].split("LOGO_SVG = ")[0]
