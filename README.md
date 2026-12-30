@@ -397,6 +397,7 @@ The number of collected tests is printed at the end of the run; it is not repeat
 - **Extrapolation Outside the Training Data:** Inputs beyond the training ranges (for example a loan above 35,000 or an age under 20) are accepted with a warning, but the model's probability there is not supported by data.
 - **Policy Premiums and Bands:** The 10-point premiums, the 30%–60% LTI ramp and the 15%/35% decision bands represent illustrative underwriting heuristics rather than mathematically loss-optimized business boundaries.
 - **Session-Only Storage:** Assessment history is stored in Streamlit session memory and resets when the browser session ends.
+- **Sharp Jump for Renters:** In this dataset, renters whose loan exceeds about 32% of annual income defaulted in every recorded case. The model reproduces this, so its probability can jump from under 15% to 98% with a modest increase in loan amount. Such a clean boundary is unlikely in real lending and points to a limitation of the public dataset.
 
 ---
 
