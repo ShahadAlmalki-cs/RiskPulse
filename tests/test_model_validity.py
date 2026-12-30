@@ -440,30 +440,34 @@ def test_load_pipeline_checks_versions_before_opening_the_pickle(tmp_path):
         artifacts.load_pipeline(tmp_path / "missing.pkl")
 
 
-# --- Regularised forest -----------------------------------------------------
-def test_saved_pipeline_uses_the_configured_forest_settings():
-    forest = load_pipeline().named_steps["model"]
-    assert forest.n_estimators == config.RF_N_ESTIMATORS
-    assert forest.max_depth == config.RF_MAX_DEPTH
-    assert forest.min_samples_leaf == config.RF_MIN_SAMPLES_LEAF
+# --- Served model settings --------------------------------------------------
+def test_saved_pipeline_uses_the_configured_boosting_settings():
+    model = load_pipeline().named_steps["model"]
+    assert model.learning_rate == config.GB_LEARNING_RATE
+    assert model.max_leaf_nodes == config.GB_MAX_LEAF_NODES
+    assert model.max_iter == config.GB_MAX_ITER
+    assert sorted(model.monotonic_cst)[0] == -1  # constraints are switched on
+    assert sum(value != 0 for value in model.monotonic_cst) == len(
+        config.MONOTONIC_CONSTRAINTS
+    )
 
 
 def test_configured_settings_are_the_tuned_choice():
     import json
 
-    from tune_model import GRID_MAX_DEPTH, GRID_MIN_SAMPLES_LEAF, choose_configuration
+    from tune_model import GRID_LEARNING_RATE, GRID_MAX_LEAF_NODES, choose_configuration
 
     tuning = json.loads((config.MODELS_DIR / "tuning_results.json").read_text(encoding="utf-8"))
-    assert len(tuning["results"]) == len(GRID_MAX_DEPTH) * len(GRID_MIN_SAMPLES_LEAF)
+    assert len(tuning["results"]) == len(GRID_LEARNING_RATE) * len(GRID_MAX_LEAF_NODES)
     assert tuning["chosen"] == {
-        "max_depth": config.RF_MAX_DEPTH,
-        "min_samples_leaf": config.RF_MIN_SAMPLES_LEAF,
+        "learning_rate": config.GB_LEARNING_RATE,
+        "max_leaf_nodes": config.GB_MAX_LEAF_NODES,
     }
     # The recorded choice follows from the recorded results and the selection rule.
     rule = choose_configuration(tuning["results"], folds=tuning["folds"])
-    assert (rule["max_depth"], rule["min_samples_leaf"]) == (
-        config.RF_MAX_DEPTH,
-        config.RF_MIN_SAMPLES_LEAF,
+    assert (rule["learning_rate"], rule["max_leaf_nodes"]) == (
+        config.GB_LEARNING_RATE,
+        config.GB_MAX_LEAF_NODES,
     )
 
 
@@ -486,7 +490,7 @@ def test_saved_pipeline_is_compact():
     assert config.PIPELINE_PATH.stat().st_size < 25_000_000  # was 55 MB when fully grown
 
 
-def test_forest_does_not_memorise_the_training_set():
+def test_model_does_not_memorise_the_training_set():
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import train_test_split
 

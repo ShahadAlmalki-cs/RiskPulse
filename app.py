@@ -1,4 +1,4 @@
-"""RiskPulse — credit risk & BNPL screening dashboard.
+"""RiskPulse — pre-pricing credit risk screening dashboard.
 
 Run from the project root:
 
@@ -97,21 +97,21 @@ def _load_logo_svg() -> str:
     return raw.strip()
 
 
-def _logo(color: str) -> str:
-    """Logo recoloured for the given surface: white -> ``color``."""
+def _logo() -> str:
+    """Logo that follows the text colour: white in the file -> ``currentColor``.
+
+    The browser applies the new colour as soon as the theme changes, without
+    waiting for Streamlit to rerun the script.
+    """
     svg = _load_logo_svg()
     if not svg:
         return "<strong>RiskPulse</strong>"
-    return svg.replace('stroke="#FFFFFF"', f'stroke="{color}"').replace(
-        'fill="#FFFFFF"', f'fill="{color}"'
+    return svg.replace('stroke="#FFFFFF"', 'stroke="currentColor"').replace(
+        'fill="#FFFFFF"', 'fill="currentColor"'
     )
 
 
-LOGO_SVG = _logo("#FFFFFF")
-LOGO_SVG_INK = _logo("#0B1528")
-# In dark mode the lockup is used exactly as drawn (white on navy); in light
-# mode it is re-inked. Decided from the active theme so the sidebar stays legible.
-LOGO_SVG_SIDEBAR = LOGO_SVG if st.context.theme.type == "dark" else LOGO_SVG_INK
+LOGO_SVG = _logo()
 
 # ---------------------------------------------------------------------------
 # Design tokens
@@ -355,9 +355,9 @@ CARD_CSS = """
         max-width: 100%;
         height: 30px;
     }
-    /* The lockup is re-inked in Python for the active Streamlit theme
-       (LOGO_SVG_SIDEBAR), so no CSS filter is applied here: a filter on top
-       would invert the already re-inked "Risk" wordmark back to near-white. */
+    /* The white parts of the lockup use currentColor, so they follow the
+       theme's text colour. No CSS filter is applied: it would shift the brand
+       colours. */
     .rp-brand-sub {
         margin: 12px 0 2px 0;
         font-size: 11.5px;
@@ -1068,7 +1068,7 @@ def render_sidebar() -> tuple[dict[str, object], str, str | None]:
     """
     with st.sidebar:
         st.markdown(
-            f'{LOGO_SVG_SIDEBAR}'
+            f'{LOGO_SVG}'
             '<div class="rp-brand-sub">Pre-approval credit risk · before pricing</div>',
             unsafe_allow_html=True,
         )
@@ -1330,7 +1330,7 @@ def render_signal_cards(assessment: RiskAssessment) -> None:
                      style="width: {assessment.model_probability * 100:.1f}%;"></div></div>
                 <div class="rp-bar-spacer"></div>
                 <div class="rp-signal-meta">
-                    RandomForest vote share, clipped to 2%–98%.
+                    Gradient boosting estimate, clipped to 2%–98%.
                     Raw {assessment.raw_model_probability:.1%} · not a calibrated probability.
                 </div>
             </div>
@@ -1636,8 +1636,8 @@ def render_benchmark(metrics: dict) -> None:
              "Ranking quality under class imbalance; the primary metric "
              "at this 21.9% default base rate."),
             ("Brier", f"{metrics['brier']:.3f}",
-             "Probability calibration. Consistent with imperfect calibration "
-             "(RandomForest vote shares are not calibrated probabilities)."),
+             "Mean squared error of the predicted probability (lower is better). "
+             "The probabilities are not calibrated by a separate step."),
             ("Default Recall", f"{metrics['default_recall']:.1%}",
              "Share of actual defaults flagged at the conventional 0.5 cut-off. "
              "Important for a risk screener, but the app's decision bands use "
@@ -1752,7 +1752,7 @@ def render_methodology(metrics: dict) -> None:
     if metrics:
         feature_count = len(metrics.get("feature_names", []))
         st.caption(
-            f"Model: RandomForestClassifier · {feature_count} raw features · "
+            f"Model: HistGradientBoostingClassifier (monotonic) · {feature_count} raw features · "
             f"trained on {metrics['n_train']:,} applicants."
         )
 
@@ -1762,7 +1762,7 @@ def render_footer() -> None:
     st.markdown(
         f"""
         <div class="rp-footer">
-            {LOGO_SVG_SIDEBAR}
+            {LOGO_SVG}
             <div class="rp-footer-text">
                 RiskPulse supports — it does not replace — credit policy decisions.
                 Always pair automated screening with human review. Educational
@@ -1921,7 +1921,7 @@ except ValueError as exc:
     if inline_error is None:
         st.error(str(exc), title="Check the inputs", icon=":material/error:")
 
-model_meta = "RandomForest · application-time features"
+model_meta = "Gradient boosting · application-time features"
 render_header(model_meta)
 
 # Primary action sits directly under the top bar, full width, so it is the
