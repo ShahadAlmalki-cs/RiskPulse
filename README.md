@@ -8,9 +8,9 @@
   <em>Watch the 1-minute demo on YouTube</em>
 </p>
 
-RiskPulse is a credit risk screening dashboard designed to evaluate loan and Buy Now, Pay Later (BNPL) applications at pre-approval time—**before an interest rate is quoted or an approval decision is finalized**.
+RiskPulse is a credit risk screening dashboard that evaluates personal-loan applications at pre-approval time—**before an interest rate is quoted or an approval decision is finalized**.
 
-The application combines a supervised machine learning model (Random Forest) trained on application-time applicant features with an explicit, rule-based policy overlay to produce an auditable recommendation: **Approve**, **Manual Review**, or **Decline**.
+The application combines a supervised machine learning model (gradient boosting with monotonic constraints) trained on application-time applicant features with an explicit, rule-based policy overlay to produce an auditable recommendation: **Approve**, **Manual Review**, or **Decline**.
 
 > **Educational & Demonstration Notice:** RiskPulse is an educational demonstrator trained on a public personal-loan dataset. It is **not** trained on Tamara's internal data, actual commercial BNPL transaction records, or any private lender's customer portfolio. It is not intended for real-world automated credit decisions without calibration, fairness audits, and regulatory review.
 
@@ -19,6 +19,7 @@ The application combines a supervised machine learning model (Random Forest) tra
 ## Key Capabilities
 
 - **Application-Time Screening:** Restricted exclusively to features available when an applicant applies (age, income, employment duration, home ownership, credit history length, prior default, requested amount, and loan purpose). Post-decision variables such as lender-assigned loan grades and quoted interest rates are strictly excluded.
+- **Consistent Direction:** Monotonic constraints guarantee that, all else equal, a larger loan never lowers the predicted risk and a higher income never raises it.
 - **Dual-Signal Architecture:** Clear architectural separation between the machine learning model's default probability estimate and the rule-based policy score.
 - **Auditable Policy Overlay:** A transparent, deterministic score: the model's clipped probability plus two small, capped policy premiums (a high loan-to-income ratio and a recorded prior default).
 - **Transparent Decisioning:** Deterministic mapping to Approve (< 15%), Manual Review (15%–35%), or Decline (> 35%), accompanied by risk driver identification and actionable next steps.
@@ -33,7 +34,7 @@ The application combines a supervised machine learning model (Random Forest) tra
 | Layer | Technologies |
 | --- | --- |
 | **Language & Runtime** | Python 3.12+ (the pinned library versions require it) |
-| **Machine Learning** | scikit-learn (RandomForestClassifier, Pipeline, ColumnTransformer) |
+| **Machine Learning** | scikit-learn (HistGradientBoostingClassifier, Pipeline, ColumnTransformer) |
 | **Data Processing** | pandas, NumPy |
 | **Artifact Persistence** | joblib, JSON |
 | **User Interface** | Streamlit (including its native Apache ECharts chart) |
@@ -49,7 +50,8 @@ RiskPulse follows a strict separation of concerns: `app.py` acts solely as a pre
 RiskPulse/
 ├── app.py                      # Streamlit presentation dashboard
 ├── train_model.py              # End-to-end training and evaluation pipeline
-├── tune_model.py               # Cross-validated RandomForest regularisation search
+├── tune_model.py               # Cross-validated gradient boosting search
+├── compare_models.py           # Random Forest vs gradient boosting, with and without constraints
 ├── backtest_policy.py          # Back-tests the decision policy against observed defaults
 ├── requirements.txt            # Runtime dependencies
 ├── requirements-dev.txt        # Development and testing dependencies
@@ -71,7 +73,7 @@ RiskPulse/
 │   ├── data_prep.py            # Row-level cleaning, deduplication, and LTI recomputation
 │   └── artifacts.py            # Loaders for pipeline, schema, metrics, and profiles
 ├── models/
-│   ├── risk_pipeline.pkl       # Fitted Pipeline (imputer + one-hot encoder + RandomForest)
+│   ├── risk_pipeline.pkl       # Fitted Pipeline (imputer + one-hot encoder + gradient boosting)
 │   ├── feature_schema.json     # Feature names, categories, training ranges, and preprocessing contract
 │   ├── metrics.json            # Verified hold-out test set evaluation report
 │   ├── precision_recall_curve.png  # Precision-recall curve with the swept thresholds marked
@@ -88,6 +90,7 @@ RiskPulse/
     ├── test_chart_colors.py    # Contribution-chart bar colour per theme
     ├── test_input_messages.py  # Each input problem is reported once (inline or page-level)
     ├── test_logo_theme.py      # The logo is re-inked per theme, not recoloured by CSS
+    ├── test_monotonicity.py    # Loan amount and income move risk in one direction
     ├── test_model_validity.py  # Pipeline integrity, schema compatibility, boundary tests
     ├── test_number_parsing.py  # Accepted and refused numeric text formats
     ├── test_stale_flow.py      # Input validation, UI state flow, and zero-income guards
@@ -131,7 +134,7 @@ The model is trained on a public personal-loan credit risk dataset containing ap
 
 ### Training Ranges and Input Warnings
 
-The app accepts any value that passes validation (for example, ages 18–100), but a Random Forest cannot learn beyond the data it saw. The range of every numeric feature in the training split is recorded in `models/feature_schema.json` (`numeric_ranges`), and the dashboard shows a warning, without blocking the assessment, when an application falls outside it:
+The app accepts any value that passes validation (for example, ages 18–100), but the model cannot learn beyond the data it saw. The range of every numeric feature in the training split is recorded in `models/feature_schema.json` (`numeric_ranges`), and the dashboard shows a warning, without blocking the assessment, when an application falls outside it:
 
 | Feature | Training range |
 | --- | --- |
@@ -154,85 +157,92 @@ Inside these ranges the probability is an interpolation of historical behaviour;
 
 ## Model Evaluation & Performance
 
-The classifier is a `RandomForestClassifier` (100 estimators, `max_depth=12`, `min_samples_leaf=5`, `random_state=42`; the two regularisation settings were chosen by cross-validation, see below) evaluated on a held-out test split of 6,482 applicants.
+The classifier is a `HistGradientBoostingClassifier` (`learning_rate=0.1`, `max_leaf_nodes=15`, up to 300 iterations with early stopping, `random_state=42`) with monotonic constraints, evaluated on a held-out test split of 6,482 applicants.
 
 ### Hold-Out Test Metrics (`models/metrics.json`)
 
 | Metric | Verified Value | Interpretation |
 | --- | --- | --- |
-| **Accuracy** | **88.35%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
-| **Precision** | **92.77%** | When the model predicts default, it is correct ~93% of the time. |
-| **Recall (Default Class)** | **50.71%** | Proportion of actual defaulting borrowers captured at the conventional 0.5 decision threshold (see the threshold table below; the app does not use 0.5). |
-| **F1 Score** | **65.57%** | Harmonic mean of precision and recall for the default class. |
-| **ROC AUC** | **0.8781** | Discrimination ability across all classification thresholds. |
-| **PR-AUC (Average Precision)** | **0.7868** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
-| **Brier Score** | **0.0902** | Mean squared probability error (lower is better). |
+| **Accuracy** | **88.74%** | Overall correct rate. In an unbalanced dataset (78.12% non-default), accuracy alone is misleading; a naive majority-class classifier reaches 78.12%. |
+| **Precision** | **90.57%** | When the model predicts default, it is correct ~91% of the time. |
+| **Recall (Default Class)** | **54.16%** | Proportion of actual defaulting borrowers captured at the conventional 0.5 decision threshold (see the threshold table below; the app does not use 0.5). |
+| **F1 Score** | **67.78%** | Harmonic mean of precision and recall for the default class. |
+| **ROC AUC** | **0.8770** | Discrimination ability across all classification thresholds. |
+| **PR-AUC (Average Precision)** | **0.7866** | Primary ranking quality metric under class imbalance (baseline = 0.2188). |
+| **Brier Score** | **0.0890** | Mean squared probability error (lower is better). |
 | **Test Set Size** | **6,482** | 5,064 non-defaults (`0`) and 1,418 defaults (`1`). |
 
 ### Confusion Matrix (Test Split)
 
-- **TN / FP / FN / TP:** `5,008 / 56 / 699 / 719`
+- **TN / FP / FN / TP:** `4,984 / 80 / 650 / 768`
 
 | | Predicted Non-Default | Predicted Default |
 | --- | --- | --- |
-| **Actual Non-Default (`0`)** | 5,008 (TN) | 56 (FP) |
-| **Actual Default (`1`)** | 699 (FN) | 719 (TP) |
+| **Actual Non-Default (`0`)** | 4,984 (TN) | 80 (FP) |
+| **Actual Default (`1`)** | 650 (FN) | 768 (TP) |
 
 ### Thresholds, Precision-Recall and the Policy Decision
 
-The headline precision, recall, F1 and accuracy above are computed at a decision threshold of **0.5**: an applicant counts as a predicted default when the model probability is at least 50%. That cut-off is a convention, and **the dashboard does not use it**. At 0.5 the model catches 51% of the defaults, so it would miss 49% of them. The table shows how the same hold-out predictions behave at other cut-offs (`threshold_report` in `models/metrics.json`, printed by `train_model.py`):
+The headline precision, recall, F1 and accuracy above are computed at a decision threshold of **0.5**: an applicant counts as a predicted default when the model probability is at least 50%. That cut-off is a convention, and **the dashboard does not use it**. At 0.5 the model catches 54% of the defaults, so it would miss 46% of them. The table shows how the same hold-out predictions behave at other cut-offs (`threshold_report` in `models/metrics.json`, printed by `train_model.py`):
 
 | Threshold | Precision | Recall | F1 | Applicants flagged |
 | --- | --- | --- | --- | --- |
-| 0.15 | 46.7% | 80.5% | 59.1% | 37.7% |
-| 0.20 | 58.2% | 73.8% | 65.1% | 27.7% |
-| 0.25 | 68.9% | 67.6% | 68.3% | 21.5% |
-| 0.30 | 75.7% | 63.5% | 69.0% | 18.3% |
-| 0.35 | 80.2% | 59.9% | 68.6% | 16.4% |
-| 0.40 | 85.8% | 56.6% | 68.2% | 14.4% |
-| 0.45 | 89.0% | 53.7% | 67.0% | 13.2% |
-| 0.50 | 92.8% | 50.7% | 65.6% | 12.0% |
+| 0.15 | 47.1% | 80.2% | 59.3% | 37.2% |
+| 0.20 | 57.5% | 74.5% | 64.9% | 28.3% |
+| 0.25 | 66.1% | 68.6% | 67.3% | 22.7% |
+| 0.30 | 71.9% | 64.8% | 68.2% | 19.7% |
+| 0.35 | 77.4% | 61.4% | 68.5% | 17.3% |
+| 0.40 | 82.0% | 59.0% | 68.6% | 15.7% |
+| 0.45 | 86.5% | 56.3% | 68.2% | 14.2% |
+| 0.50 | 90.6% | 54.2% | 67.8% | 13.1% |
 
 ![Precision-recall curve of the model on the hold-out test set, with the thresholds above marked](models/precision_recall_curve.png)
 
-Lowering the threshold catches more defaults (higher recall) but flags many more applicants who would have repaid (lower precision). F1 is highest at 0.30 and stays within about one point of that from 0.25 to 0.40, so no single cut-off is "correct": the right one depends on how a missed default compares with a wrongly declined applicant, which is a business decision, not a statistical one.
+Lowering the threshold catches more defaults (higher recall) but flags many more applicants who would have repaid (lower precision). F1 is highest at 0.40 and stays within about one point of that from 0.30 to 0.50, so no single cut-off is "correct": the right one depends on how a missed default compares with a wrongly declined applicant, which is a business decision, not a statistical one.
 
 How this relates to the decision the app shows:
 
 - The policy is not one threshold on the model probability. It applies two cut-offs, 15% and 35%, to the **policy score** (model probability plus the LTI and prior-default premiums), which creates three outcomes: Approve, Manual Review and Decline. The two cut-offs are rows of the table (0.15 and 0.35), but the table scores the model probability alone, not the policy score.
-- Read the 0.35 row as "Decline-like" behaviour (precision 80%, recall 60%) and the 0.15 row as "anything other than Approve" (recall 81% at the price of flagging 38% of applicants).
+- Read the 0.35 row as "Decline-like" behaviour (precision 77%, recall 61%) and the 0.15 row as "anything other than Approve" (recall 80% at the price of flagging 37% of applicants).
 - The measures that describe the decisions the app actually makes are in the **Policy backtest** below (`python backtest_policy.py`): the share of applicants in each band, the default rate inside it, and the defaults that slip through "Approve". Precision and recall at 0.5 describe the classifier, not the policy.
-- The PR-AUC (0.7868 against a 0.2188 baseline) summarises the whole curve and is the threshold-free measure to quote for the model.
+- The PR-AUC (0.7866 against a 0.2188 baseline) summarises the whole curve and is the threshold-free measure to quote for the model.
 
-### Regularisation and Model Size (`tune_model.py`)
+### Why Monotonic Gradient Boosting (`compare_models.py`)
 
-The first version used a fully grown forest (`max_depth=None`, `min_samples_leaf=1`): its training ROC AUC was 1.000 (it memorised the training set) and the pickled pipeline was 54.8 MB. `tune_model.py` cross-validates a small grid (3 values of `max_depth` × 6 of `min_samples_leaf`, 5 folds) on the **training split only**; the test split is not touched. The rule is the smallest pickle among the configurations whose mean cross-validated PR-AUC is within one standard error of the best. Selected rows (all 18 are in `models/tuning_results.json`):
+The earlier Random Forest was accurate on average but could move the wrong way for a single applicant: a larger loan sometimes lowered the predicted risk, and a higher income sometimes raised it. Four candidates were compared with 5-fold cross-validation on the **training split only**:
 
-| max_depth | min_samples_leaf | CV PR-AUC | Train ROC AUC | Pickle size | |
+| Model | PR-AUC | ROC AUC | Brier |
+| --- | --- | --- | --- |
+| Random Forest | 0.776 | 0.869 | 0.092 |
+| Random Forest + constraints | 0.742 | 0.846 | 0.110 |
+| Gradient boosting | 0.806 | 0.893 | 0.085 |
+| **Gradient boosting + constraints** (served) | 0.774 | 0.867 | 0.091 |
+
+Gradient boosting with constraints performs about the same as the earlier forest while keeping the direction consistent. The constraints cost about 0.03 PR-AUC compared with unconstrained boosting; that price is paid deliberately for predictions that can be explained and defended. `tests/test_monotonicity.py` checks the behaviour on the saved model.
+
+The constraints apply to the loan amount, the loan-to-income ratio and income. Other features are unconstrained.
+
+### Tuning (`tune_model.py`)
+
+`tune_model.py` cross-validates 3 values of `learning_rate` × 3 of `max_leaf_nodes` on the training split; the test split is not touched. The rule is the smallest pickle among the configurations whose mean PR-AUC is within one standard error of the best.
+
+| learning_rate | max_leaf_nodes | CV PR-AUC | Train ROC AUC | Pickle size | |
 | --- | --- | --- | --- | --- | --- |
-| none | 1 | 0.7680 (±0.0036) | 1.000 | 54.8 MB | original |
-| none | 5 | 0.7775 (±0.0036) | 0.980 | 21.9 MB | best CV PR-AUC |
-| 12 | 1 | 0.7771 (±0.0045) | 0.946 | 11.0 MB |  |
-| 12 | 5 | 0.7763 (±0.0044) | 0.928 | 8.0 MB | **chosen** |
-| 12 | 10 | 0.7745 (±0.0042) | 0.916 | 6.2 MB |  |
-| 12 | 20 | 0.7706 (±0.0044) | 0.902 | 4.4 MB |  |
+| 0.03 | 15 | 0.7758 (±0.0049) | 0.880 | 0.5 MB |  |
+| 0.03 | 31 | 0.7749 (±0.0057) | 0.893 | 1.0 MB |  |
+| 0.03 | 63 | 0.7724 (±0.0055) | 0.902 | 1.6 MB |  |
+| 0.05 | 15 | 0.7751 (±0.0052) | 0.887 | 0.5 MB |  |
+| 0.05 | 31 | 0.7751 (±0.0059) | 0.891 | 0.6 MB |  |
+| 0.05 | 63 | 0.7721 (±0.0055) | 0.903 | 1.0 MB |  |
+| 0.1 | 15 | 0.7745 (±0.0053) | 0.888 | 0.3 MB | **chosen** |
+| 0.1 | 31 | 0.7734 (±0.0057) | 0.894 | 0.3 MB |  |
+| 0.1 | 63 | 0.7710 (±0.0049) | 0.908 | 0.6 MB |  |
 
-Every regularised setting scored at least as well as the original in cross-validation. The chosen one is the smallest that stays within one standard error of the best. On the untouched hold-out split, before and after:
-
-| | Fully grown forest | Chosen (`max_depth=12`, `min_samples_leaf=5`) |
-| --- | --- | --- |
-| ROC AUC | 0.8749 | 0.8781 |
-| PR-AUC | 0.7811 | 0.7868 |
-| Brier score | 0.0904 | 0.0902 |
-| Train ROC AUC | 1.000 | 0.928 |
-| Pickle size | 54.8 MB | 8.0 MB |
-| Precision / recall at 0.5 | 87.7% / 55.0% | 92.8% / 50.7% |
-
-The threshold-free measures improve slightly and the file is about 85% smaller. The gain in PR-AUC is modest (about the size of the fold-to-fold spread), so the main benefits are the smaller artifact and a model that no longer memorises. Precision and recall at 0.5 moved in opposite directions because the regularised forest produces smoother, less extreme probabilities, so fewer applicants reach 0.5: this is a shift along the same curve, not a loss of ranking quality (see the threshold table above).
+The differences between settings are small, so the simplest model is preferred. The saved pipeline is about 0.3 MB.
 
 ### Note on Probability Calibration
 
-Random Forest probability outputs (`predict_proba`) represent tree ensemble vote shares and are **not calibrated** probabilities. The model outputs are bounded to `[0.02, 0.98]` as a guardrail. No post-hoc calibration technique (such as Platt scaling or isotonic regression) has been applied in this release.
+The model outputs are **not calibrated** by any separate step (such as Platt scaling or isotonic regression), and their calibration is not reported in this release. Outputs are bounded to `[0.02, 0.98]` as a guardrail.
 
 ---
 
@@ -250,12 +260,12 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
          └──► [ Bureau Default Check ]  ────► History Flag (0% or 100%)           [Max: +10 pts]
 ```
 
-1. **Model Default Probability:** The raw tree vote share from the Random Forest model, clipped to `[0.02, 0.98]`. This is the sole statistically trained and evaluated metric.
+1. **Model Default Probability:** The default probability from the gradient boosting model, clipped to `[0.02, 0.98]`. This is the sole statistically trained and evaluated metric.
 2. **Blended Risk Score (Policy Overlay):** An illustrative, rule-based screening score: the model probability plus two explicit premiums, capped at 100%:
    $$\text{Blended Score} = \min\left(1,\; P(\text{Default}) + 0.10 \times \text{Level}_{\text{LTI}} + 0.10 \times \text{Flag}_{\text{Default}}\right)$$
    - $\text{Level}_{\text{LTI}} = \text{clip}\left(\frac{\text{LTI} - 0.30}{0.60 - 0.30},\, 0,\, 1\right)$: zero up to 30% loan-to-income, the full premium from 60%, linear in between. Ordinary ratios add nothing because the model already prices them; in the training data default rates jump at roughly 30% LTI.
    - $\text{Flag}_{\text{Default}} \in \{0.0, 1.0\}$: Binary indicator of past credit default on file.
-   - *Design note:* LTI and prior default are already features within the Random Forest model, so the premiums are deliberately small guardrails rather than a second full estimate. An earlier 40/40/20 weighted blend counted the same evidence twice: in a 5-fold out-of-fold backtest it lowered ROC AUC from 0.873 (model alone) to 0.833, made "Approve" unreachable for any LTI above about 15% and for every applicant with a prior default, and approved only 31% of applicants.
+   - *Design note:* LTI and prior default are already features within the model, so the premiums are deliberately small guardrails rather than a second full estimate. With the earlier Random Forest, a 40/40/20 weighted blend counted the same evidence twice: in a 5-fold out-of-fold backtest it lowered ROC AUC from 0.873 (model alone) to 0.833, made "Approve" unreachable for any LTI above about 15% and for every applicant with a prior default, and approved only 31% of applicants.
 3. **Recommendation:** A deterministic mapping from the blended score to an underwriting action:
 
 | Blended Risk Score | Risk Level | Policy Decision | Operational Action |
@@ -268,21 +278,21 @@ RiskPulse distinguishes between statistical estimates and credit policy decision
 
 | Decision | Policy score: share | Policy score: default rate | Policy score: defaults inside | Model only: share | Model only: default rate | Model only: defaults inside |
 | --- | --- | --- | --- | --- | --- | --- |
-| Approve | 59.2% | 6.7% | 18% | 62.2% | 6.9% | 20% |
-| Manual review | 21.7% | 18.7% | 19% | 21.5% | 21.1% | 21% |
-| Decline | 19.2% | 72.2% | 63% | 16.3% | 79.8% | 60% |
+| Approve | 59.3% | 6.8% | 19% | 62.5% | 7.1% | 20% |
+| Manual review | 20.8% | 18.0% | 17% | 20.5% | 20.4% | 19% |
+| Decline | 19.9% | 70.7% | 64% | 17.1% | 77.6% | 61% |
 
 | Measure | Policy score | Model only |
 | --- | --- | --- |
-| ROC AUC of the ranking | 0.869 | 0.873 |
-| Applicants approved | 59.2% | 62.2% |
-| Defaults approved (missed, share of all defaults) | 18.2% | 19.6% |
-| Defaults declined (caught, share of all defaults) | 63.3% | 59.7% |
-| Good applicants declined (share of non-defaults) | 6.8% | 4.2% |
+| ROC AUC of the ranking | 0.868 | 0.871 |
+| Applicants approved | 59.3% | 62.5% |
+| Defaults approved (missed, share of all defaults) | 18.6% | 20.2% |
+| Defaults declined (caught, share of all defaults) | 64.3% | 60.6% |
+| Good applicants declined (share of non-defaults) | 7.5% | 4.9% |
 
 Bands: Approve below 15%, Manual review up to 35%, Decline above. "Defaults inside" is the share of all observed defaults that fall in that band.
 
-Compared with splitting the same applicants on the model probability alone (same 15%/35% bands), the policy score approves about 3 points fewer applicants (59.2% vs 62.2%), lets through fewer defaults (18.2% vs 19.6% of all defaults) and declines more of them (63.3% vs 59.7%), at the price of declining more applicants who would have repaid (6.8% vs 4.2%). Its ranking is slightly weaker than the model's (ROC AUC 0.869 vs 0.873): the premiums add policy emphasis, not information. Among applicants with a prior default, 2% reach "Approve" (observed default rate 1.8%), which requires a model probability below about 5%. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
+Compared with splitting the same applicants on the model probability alone (same 15%/35% bands), the policy score approves about 3 points fewer applicants (59.3% vs 62.5%), lets through fewer defaults (18.6% vs 20.2% of all defaults) and declines more of them (64.3% vs 60.6%), at the price of declining more applicants who would have repaid (7.5% vs 4.9%). Its ranking is slightly weaker than the model's (ROC AUC 0.868 vs 0.871): the premiums add policy emphasis, not information. The premiums and the 15%/35% bands were chosen by hand and evaluated on the same data, so read these figures as a description of the policy's behaviour, not as an out-of-sample guarantee.
 
 Reproduce the tables with `python backtest_policy.py --cv` (out-of-fold predictions, as above) or `python backtest_policy.py` (the hold-out test split used for the metrics in this README). Add `--out reports/policy_backtest.md` to save the markdown.
 
@@ -348,7 +358,7 @@ Once started, navigate to `http://localhost:8501` in your browser.
 
 ### Re-training the Model (Optional)
 
-To retrain the Random Forest pipeline and regenerate `models/risk_pipeline.pkl`, `models/feature_schema.json`, and `models/metrics.json`:
+To retrain the pipeline and regenerate `models/risk_pipeline.pkl`, `models/feature_schema.json`, and `models/metrics.json`:
 
 ```bash
 python train_model.py
@@ -383,7 +393,7 @@ The number of collected tests is printed at the end of the run; it is not repeat
 ## Known Limitations
 
 - **Dataset Origin:** The model is trained on an open-source personal loan dataset. It does not reflect BNPL micro-instalment behaviors, specific merchant risk categories, or regional economic conditions.
-- **Uncalibrated Probabilities:** Output probabilities reflect tree ensemble vote distributions and have not undergone isotonic calibration.
+- **Uncalibrated Probabilities:** Output probabilities are not calibrated by a separate step (no isotonic or Platt scaling).
 - **Extrapolation Outside the Training Data:** Inputs beyond the training ranges (for example a loan above 35,000 or an age under 20) are accepted with a warning, but the model's probability there is not supported by data.
 - **Policy Premiums and Bands:** The 10-point premiums, the 30%–60% LTI ramp and the 15%/35% decision bands represent illustrative underwriting heuristics rather than mathematically loss-optimized business boundaries.
 - **Session-Only Storage:** Assessment history is stored in Streamlit session memory and resets when the browser session ends.

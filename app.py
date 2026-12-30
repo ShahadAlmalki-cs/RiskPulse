@@ -1,4 +1,4 @@
-"""RiskPulse — credit risk & BNPL screening dashboard.
+"""RiskPulse — pre-pricing credit risk screening dashboard.
 
 Run from the project root:
 
@@ -1330,7 +1330,7 @@ def render_signal_cards(assessment: RiskAssessment) -> None:
                      style="width: {assessment.model_probability * 100:.1f}%;"></div></div>
                 <div class="rp-bar-spacer"></div>
                 <div class="rp-signal-meta">
-                    RandomForest vote share, clipped to 2%–98%.
+                    Gradient boosting estimate, clipped to 2%–98%.
                     Raw {assessment.raw_model_probability:.1%} · not a calibrated probability.
                 </div>
             </div>
@@ -1636,8 +1636,8 @@ def render_benchmark(metrics: dict) -> None:
              "Ranking quality under class imbalance; the primary metric "
              "at this 21.9% default base rate."),
             ("Brier", f"{metrics['brier']:.3f}",
-             "Probability calibration. Consistent with imperfect calibration "
-             "(RandomForest vote shares are not calibrated probabilities)."),
+             "Mean squared error of the predicted probability (lower is better). "
+             "The probabilities are not calibrated by a separate step."),
             ("Default Recall", f"{metrics['default_recall']:.1%}",
              "Share of actual defaults flagged at the conventional 0.5 cut-off. "
              "Important for a risk screener, but the app's decision bands use "
@@ -1752,7 +1752,7 @@ def render_methodology(metrics: dict) -> None:
     if metrics:
         feature_count = len(metrics.get("feature_names", []))
         st.caption(
-            f"Model: RandomForestClassifier · {feature_count} raw features · "
+            f"Model: HistGradientBoostingClassifier (monotonic) · {feature_count} raw features · "
             f"trained on {metrics['n_train']:,} applicants."
         )
 
@@ -1921,7 +1921,7 @@ except ValueError as exc:
     if inline_error is None:
         st.error(str(exc), title="Check the inputs", icon=":material/error:")
 
-model_meta = "RandomForest · application-time features"
+model_meta = "Gradient boosting · application-time features"
 render_header(model_meta)
 
 # Primary action sits directly under the top bar, full width, so it is the
