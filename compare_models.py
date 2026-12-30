@@ -1,7 +1,7 @@
 """Compare candidate models, with and without monotonic constraints (training data only)."""
 
 from sklearn.base import clone
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 
 from src import config
@@ -25,12 +25,21 @@ def main() -> None:
     boosting = HistGradientBoostingClassifier(
         learning_rate=0.05, max_iter=300, random_state=config.RANDOM_STATE
     )
+    forest = RandomForestClassifier(
+        n_estimators=config.RF_N_ESTIMATORS,
+        max_depth=config.RF_MAX_DEPTH,
+        min_samples_leaf=config.RF_MIN_SAMPLES_LEAF,
+        random_state=config.RANDOM_STATE,
+        n_jobs=-1,
+    )
     candidates = {
-        "Random Forest": build_pipeline(),
+        "Random Forest": build_pipeline().set_params(model=clone(forest)),
         "Random Forest + constraints": build_pipeline().set_params(
-            model__monotonic_cst=constraints
+            model=clone(forest), model__monotonic_cst=constraints
         ),
-        "Gradient Boosting": build_pipeline().set_params(model=clone(boosting)),
+        "Gradient Boosting": build_pipeline().set_params(
+            model=clone(boosting), model__monotonic_cst=None
+        ),
         "Gradient Boosting + constraints": build_pipeline().set_params(
             model=clone(boosting), model__monotonic_cst=constraints
         ),

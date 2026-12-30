@@ -18,7 +18,7 @@ import joblib
 import pandas as pd
 import sklearn
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 import numpy as np
 from sklearn.metrics import (
@@ -51,14 +51,11 @@ PR_CURVE_PATH = config.MODELS_DIR / "precision_recall_curve.png"
 MAX_CURVE_POINTS = 200
 
 
-def build_pipeline(
-    max_depth: int | None = config.RF_MAX_DEPTH,
-    min_samples_leaf: int = config.RF_MIN_SAMPLES_LEAF,
-) -> Pipeline:
+def build_pipeline() -> Pipeline:
     """Pre-pricing pipeline: impute and encode, then classify.
 
-    ``max_depth`` and ``min_samples_leaf`` regularise the forest; the defaults are
-    the cross-validated choice recorded in ``src/config.py`` (see tune_model.py).
+    Gradient boosting with monotonic constraints, so that a larger loan never
+    lowers the predicted risk and a higher income never raises it.
     """
     numeric = Pipeline(
         [("impute", SimpleImputer(strategy="median"))]
@@ -85,21 +82,25 @@ def build_pipeline(
             ("cat", categorical, list(config.MODEL_CATEGORICAL_FEATURES)),
         ]
     )
-    return Pipeline(
-        [
-            ("preprocess", preprocessor),
-            (
-                "model",
-                RandomForestClassifier(
-                    n_estimators=config.RF_N_ESTIMATORS,
-                    max_depth=max_depth,
-                    min_samples_leaf=min_samples_leaf,
-                    random_state=config.RANDOM_STATE,
-                    n_jobs=-1,
-                ),
-            ),
-        ]
+    # One entry per encoded column: numeric columns come first, then the
+    # one-hot columns, which are left unconstrained (0).
+    one_hot_columns = (
+        len(config.HOME_OWNERSHIP_OPTIONS)
+        + len(config.LOAN_INTENT_OPTIONS)
+        + len(config.DEFAULT_ON_FILE_OPTIONS)
     )
+    constraints = [
+        config.MONOTONIC_CONSTRAINTS.get(name, 0)
+        for name in config.MODEL_NUMERIC_FEATURES
+    ] + [0] * one_hot_columns
+
+    model = HistGradientBoostingClassifier(
+        learning_rate=config.GB_LEARNING_RATE,
+        max_iter=config.GB_MAX_ITER,
+        monotonic_cst=constraints,
+        random_state=config.RANDOM_STATE,
+    )
+    return Pipeline([("preprocess", preprocessor), ("model", model)])
 
 
 def threshold_report(
@@ -161,7 +162,7 @@ def plot_precision_recall(
         return False
 
     fig, ax = plt.subplots(figsize=(6.4, 4.6), dpi=150)
-    ax.plot(curve["recall"], curve["precision"], color="#3569D4", linewidth=2, label="Random Forest")
+    ax.plot(curve["recall"], curve["precision"], color="#3569D4", linewidth=2, label="Gradient Boosting")
     ax.axhline(base_rate, color="#7A8599", linestyle="--", linewidth=1, label=f"Chance ({base_rate:.1%} default rate)")
     ax.scatter([r["recall"] for r in report], [r["precision"] for r in report], color="#0B1528", zorder=3, s=22)
     for row in report:

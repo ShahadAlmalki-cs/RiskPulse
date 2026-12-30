@@ -35,6 +35,16 @@ RF_N_ESTIMATORS = 100
 RF_MAX_DEPTH = 12
 RF_MIN_SAMPLES_LEAF = 5
 
+# Gradient boosting (the served model).
+GB_LEARNING_RATE = 0.05
+GB_MAX_ITER = 300
+# +1: a higher value never lowers the risk. -1: a higher value never raises it.
+MONOTONIC_CONSTRAINTS = {
+    "loan_amnt": 1,
+    "loan_percent_income": 1,
+    "person_income": -1,
+}
+
 # --- Set C feature schema --------------------------------------------------
 # Pre-pricing, pre-approval credit risk assessment.
 #
