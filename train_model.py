@@ -51,7 +51,10 @@ PR_CURVE_PATH = config.MODELS_DIR / "precision_recall_curve.png"
 MAX_CURVE_POINTS = 200
 
 
-def build_pipeline() -> Pipeline:
+def build_pipeline(
+    learning_rate: float = config.GB_LEARNING_RATE,
+    max_leaf_nodes: int = config.GB_MAX_LEAF_NODES,
+) -> Pipeline:
     """Pre-pricing pipeline: impute and encode, then classify.
 
     Gradient boosting with monotonic constraints, so that a larger loan never
@@ -95,7 +98,8 @@ def build_pipeline() -> Pipeline:
     ] + [0] * one_hot_columns
 
     model = HistGradientBoostingClassifier(
-        learning_rate=config.GB_LEARNING_RATE,
+        learning_rate=learning_rate,
+        max_leaf_nodes=max_leaf_nodes,
         max_iter=config.GB_MAX_ITER,
         monotonic_cst=constraints,
         random_state=config.RANDOM_STATE,

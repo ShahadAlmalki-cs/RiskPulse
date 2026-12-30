@@ -26,17 +26,11 @@ TARGET_COLUMN = "loan_status"
 TEST_SIZE = 0.20
 RANDOM_STATE = 42
 
-# RandomForest settings. A fully grown forest (max_depth=None, min_samples_leaf=1)
-# memorised the training set (train AUC 1.0) and pickled to 55 MB. These two values
-# were chosen by tune_model.py (5-fold CV on the training split, see
-# models/tuning_results.json) as the smallest model within one standard error of the
-# best cross-validated PR-AUC.
-RF_N_ESTIMATORS = 100
-RF_MAX_DEPTH = 12
-RF_MIN_SAMPLES_LEAF = 5
-
-# Gradient boosting (the served model).
-GB_LEARNING_RATE = 0.05
+# Gradient boosting settings. The learning rate and leaf count were chosen by
+# tune_model.py (5-fold CV on the training split, see models/tuning_results.json)
+# as the smallest model within one standard error of the best cross-validated PR-AUC.
+GB_LEARNING_RATE = 0.1
+GB_MAX_LEAF_NODES = 15
 GB_MAX_ITER = 300
 # +1: a higher value never lowers the risk. -1: a higher value never raises it.
 MONOTONIC_CONSTRAINTS = {
